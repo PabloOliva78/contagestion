@@ -266,7 +266,16 @@
         return limpio;
       });
       const cerrados = Array.isArray(e.cerrados) ? e.cerrados.filter(Number.isInteger) : [];
-      return { id: 'e' + (i + 1), nombre: e.nombre, nif: texto(e.nif), cuentas, asientos, cerrados };
+      const documentos = (Array.isArray(e.documentos) ? e.documentos : []).map(d => {
+        if (!d || !/^[\w-]+$/.test(d.driveId) || !texto(d.nombre)) mal('hay un documento incorrecto.');
+        return {
+          driveId: d.driveId, nombre: d.nombre, tipo: texto(d.tipo),
+          tamano: Number.isSafeInteger(d.tamano) ? d.tamano : 0,
+          ejercicio: Number.isInteger(d.ejercicio) ? d.ejercicio : 0,
+          fecha: texto(d.fecha), descripcion: texto(d.descripcion)
+        };
+      });
+      return { id: 'e' + (i + 1), nombre: e.nombre, nif: texto(e.nif), cuentas, asientos, cerrados, documentos };
     });
     return { app: 'ContaGestion', version: 1, empresas };
   }

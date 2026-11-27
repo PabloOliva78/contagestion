@@ -1,10 +1,11 @@
-// Pantallas de ContaGestión. Los datos se guardan en este navegador (localStorage).
+// Pantallas de ContaGestión. Los datos se guardan en un fichero SQLite de Google Drive.
 (function () {
   const C = window.Core;
-  const CLAVE = 'contagestion.v1';
+  const CLAVE_ANTIGUA = 'contagestion.v1'; // datos de la primera versión, en el navegador
+  const PERMISO = 'https://www.googleapis.com/auth/drive.file';
   const PESTANAS = [
     ['asiento', 'Nuevo asiento'], ['diario', 'Diario'], ['mayor', 'Mayor'], ['sumas', 'Sumas y saldos'],
-    ['balance', 'Balance'], ['pyg', 'Pérdidas y ganancias'], ['plan', 'Plan de cuentas'], ['ajustes', 'Empresas y copias']
+    ['balance', 'Balance'], ['pyg', 'Pérdidas y ganancias'], ['plan', 'Plan de cuentas'], ['documentos', 'Documentos'], ['ajustes', 'Empresas y copias']
   ];
 
   const $ = s => document.querySelector(s);
@@ -18,30 +19,146 @@
   };
   const fechaEs = f => f.split('-').reverse().join('/');
 
-  // ---------- Datos ----------
-  let bloqueado = false; // true si lo guardado no se puede leer: no se sobrescribe
+  // ---------- Datos y sincronización con Google Drive ----------
+  const vacios = () => ({ app: 'ContaGestion', version: 1, empresas: [] });
+  let datos = vacios();
+  const estado = { empresa: null, ejercicio: new Date().getFullYear(), pestana: 'asiento', cuentaMayor: '', borrador: null };
 
-  function cargar() {
-    try {
-      const texto = localStorage.getItem(CLAVE);
-      if (texto) return C.leerCopia(JSON.parse(texto));
-    } catch (e) {
-      bloqueado = true;
-      setTimeout(() => avisar('No se han podido leer los datos guardados; no se sobrescribirán. ' + e.message, true));
-    }
-    return { app: 'ContaGestion', version: 1, empresas: [] };
+  let sql = null;          // motor SQLite
+  let acceso = null;       // { token, caduca } solo en memoria
+  let conectado = false;   // true cuando el fichero de Drive está cargado
+  let pendiente = false;   // hay cambios sin subir
+  let guardando = false;
+  let subiendo = false;    // hay documentos subiéndose
+
+  const drive = window.Drive.crear({
+    carpeta: window.CONFIG.carpeta,
+    nombre: window.CONFIG.fichero,
+    token: () => (acceso && Date.now() < acceso.caduca ? acceso.token : null),
+    fetch: window.fetch.bind(window)
+  });
+
+  const indicar = texto => ($('#guardado').textContent = texto);
+
+  function pedirAcceso() {
+    return new Promise((resolver, rechazar) => {
+      if (!window.google || !window.google.accounts) {
+        rechazar(new Error('No se ha podido cargar el acceso de Google. Revise la conexión o el bloqueador de anuncios y recargue la página.'));
+        return;
+      }
+      window.google.accounts.oauth2.initTokenClient({
+        client_id: window.CONFIG.googleClientId,
+        scope: PERMISO,
+        callback: r => {
+          if (r.error || !window.google.accounts.oauth2.hasGrantedAllScopes(r, PERMISO)) {
+            rechazar(new Error('No se ha concedido el permiso de Google Drive.'));
+            return;
+          }
+          acceso = { token: r.access_token, caduca: Date.now() + (Number(r.expires_in) - 60) * 1000 };
+          resolver();
+        },
+        error_callback: e => rechazar(new Error(e.type === 'popup_failed_to_open'
+          ? 'El navegador ha bloqueado la ventana de Google: permita las ventanas emergentes.'
+          : 'No se ha completado el inicio de sesión de Google.'))
+      }).requestAccessToken();
+    });
   }
 
-  let datos = cargar();
-  const estado = { empresa: datos.empresas[0] ? datos.empresas[0].id : null, ejercicio: new Date().getFullYear(), pestana: datos.empresas.length ? 'asiento' : 'ajustes', cuentaMayor: '', borrador: null };
+  async function motorSql() {
+    if (!sql) sql = await window.initSqlJs({ locateFile: f => 'vendor/' + f });
+    return sql;
+  }
+
+  // Datos guardados por la primera versión en este navegador, si los hay.
+  function datosAntiguos() {
+    try {
+      const texto = localStorage.getItem(CLAVE_ANTIGUA);
+      const d = texto ? C.leerCopia(JSON.parse(texto)) : null;
+      return d && d.empresas.length ? d : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // Sustituye los datos conservando, si es posible, la empresa seleccionada.
+  function adoptar(nuevos) {
+    const antes = empresa();
+    datos = nuevos;
+    const misma = antes && datos.empresas.find(e => e.nombre === antes.nombre && e.nif === antes.nif);
+    if (!misma || (estado.borrador && estado.borrador.id)) estado.borrador = null;
+    estado.empresa = misma ? misma.id : datos.empresas[0] ? datos.empresas[0].id : null;
+    if (!estado.empresa) estado.pestana = 'ajustes';
+  }
+
+  async function conectar() {
+    await pedirAcceso();
+    indicar('Abriendo…');
+    const motor = await motorSql();
+    const ficheros = await drive.buscar();
+    if (ficheros.length) {
+      adoptar(window.Db.leer(motor, await drive.abrir(ficheros[0])));
+    } else {
+      const antiguos = datosAntiguos();
+      const usar = antiguos && confirm('Hay datos guardados en este navegador. ¿Copiarlos al nuevo fichero de Google Drive?');
+      if (!usar && !confirm('No hay ' + window.CONFIG.fichero + ' en la carpeta "' + window.CONFIG.carpeta + '" de su Google Drive. ¿Crear un fichero nuevo?')) { indicar(''); return; }
+      const iniciales = usar ? antiguos : vacios();
+      await drive.crear(window.Db.escribir(motor, iniciales));
+      adoptar(iniciales);
+    }
+    conectado = true;
+    indicar('Guardado en Drive');
+    ir(estado.empresa ? 'asiento' : 'ajustes');
+    if (ficheros.length > 1) avisar('Hay ' + ficheros.length + ' ficheros ' + window.CONFIG.fichero + ' en Drive; se ha abierto el modificado más recientemente.', true);
+  }
+
+  async function recargar() {
+    const ficheros = await drive.buscar();
+    if (!ficheros.length) throw new Error('No se encuentra el fichero en Google Drive.');
+    adoptar(window.Db.leer(await motorSql(), await drive.abrir(ficheros[0])));
+    pendiente = false;
+    indicar('Guardado en Drive');
+    pintar();
+  }
 
   function guardar() {
-    if (bloqueado) { avisar('Cambio no guardado: restaure una copia desde "Empresas y copias".', true); return; }
+    pendiente = true;
+    sincronizar();
+  }
+
+  // Sube los cambios de uno en uno; si falla, se conservan en memoria.
+  async function sincronizar() {
+    if (guardando || !pendiente || !conectado) return;
+    guardando = true;
+    indicar('Guardando…');
     try {
-      localStorage.setItem(CLAVE, JSON.stringify(datos));
+      while (pendiente) {
+        pendiente = false;
+        await drive.guardar(window.Db.escribir(sql, datos));
+      }
+      indicar('Guardado en Drive');
+      if ($('#aviso').dataset.sync) $('#aviso').hidden = true;
     } catch (e) {
-      avisar('No se ha podido guardar en el navegador. Descargue una copia de seguridad ahora.', true);
+      pendiente = true;
+      indicar('⚠ Cambios sin guardar');
+      const boton = (accion, texto) => `<button data-accion="${accion}">${texto}</button>`;
+      const botones = e.codigo === 'sesion' ? boton('reconectar', 'Volver a conectar')
+        : e.codigo === 'conflicto' ? boton('recargar', 'Descartar mis cambios y recargar')
+        : e.codigo === 'noexiste' ? '' : boton('reintentar', 'Reintentar');
+      avisar('Cambios sin guardar. ' + e.message, true, botones + boton('copia', 'Descargar copia'));
+    } finally {
+      guardando = false;
     }
+  }
+
+  // Al volver a la pestaña se cargan los cambios hechos desde otro equipo.
+  async function comprobarCambios() {
+    if (!conectado || pendiente || guardando || subiendo || document.visibilityState !== 'visible') return;
+    try {
+      if (await drive.cambios() && !pendiente && !guardando && !subiendo) {
+        await recargar();
+        avisar('Se han cargado cambios guardados desde otro equipo.');
+      }
+    } catch (e) { /* se informará al guardar */ }
   }
 
   const empresa = () => datos.empresas.find(e => e.id === estado.empresa) || null;
@@ -49,9 +166,12 @@
   const mapaCuentas = () => new Map(empresa().cuentas.map(c => [c.codigo, c.nombre]));
   const cerrado = anio => empresa().cerrados.includes(anio);
 
-  function avisar(texto, esError) {
+  // botones: HTML fijo de la aplicación (avisos de sincronización); el texto nunca se interpreta.
+  function avisar(texto, esError, botones) {
     const a = $('#aviso');
     a.textContent = texto;
+    if (botones) a.insertAdjacentHTML('beforeend', botones);
+    a.dataset.sync = botones ? '1' : '';
     a.className = esError ? 'mal' : '';
     a.hidden = false;
     clearTimeout(avisar.t);
@@ -81,8 +201,20 @@
     if (e) e.asientos.forEach(a => anios.add(C.ejercicioDe(a)));
     $('#ejercicio').innerHTML = [...anios].sort().map(a => `<option${a === estado.ejercicio ? ' selected' : ''}>${a}</option>`).join('');
     $('#menu').innerHTML = PESTANAS.map(([id, n]) =>
-      `<button data-pestana="${id}"${id === estado.pestana ? ' aria-current="page"' : ''}${!e && id !== 'ajustes' ? ' disabled' : ''}>${n}</button>`).join('');
-    VISTAS[estado.pestana]();
+      `<button data-pestana="${id}"${conectado && id === estado.pestana ? ' aria-current="page"' : ''}${!conectado || (!e && id !== 'ajustes') ? ' disabled' : ''}>${n}</button>`).join('');
+    $('#empresa').disabled = $('#ejercicio').disabled = !conectado;
+    if (conectado) VISTAS[estado.pestana](); else vistaConexion();
+  }
+
+  function vistaConexion() {
+    vista.innerHTML = window.CONFIG.googleClientId ? `
+      <div class="tarjeta"><h2>Conectar con Google Drive</h2>
+        <p>Sus datos y documentos se guardan en la carpeta <code>${esc(window.CONFIG.carpeta)}</code> de su Google Drive. ContaGestión solo puede ver los ficheros que ella crea.</p>
+        <button class="principal" data-accion="conectar">Iniciar sesión con Google</button>
+      </div>` : `
+      <div class="tarjeta"><h2>Falta configurar el acceso a Google Drive</h2>
+        <p>Se hace una sola vez. Siga las instrucciones del apartado <em>Configurar Google Drive</em> del fichero README y escriba el identificador de cliente en <code>config.js</code>.</p>
+      </div>`;
   }
 
   function ir(pestana) {
@@ -186,7 +318,7 @@
       estado.borrador.fecha = asiento.fecha;
       pintar();
     }
-    if (!bloqueado) avisar('Asiento guardado.');
+    avisar('Asiento registrado.');
   }
 
   // ---------- Diario ----------
@@ -314,6 +446,58 @@
       <tbody id="lista-cuentas">${cuentas.map(c => `<tr><td>${esc(c.codigo)}</td><td>${esc(c.nombre)}</td><td class="num"><button class="enlace mal" data-accion="borrar-cuenta" data-id="${esc(c.codigo)}">Eliminar</button></td></tr>`).join('')}</tbody></table></div>`;
   }
 
+  // ---------- Documentos ----------
+  const tamanoLegible = n => (n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB');
+
+  function vistaDocumentos() {
+    const lista = empresa().documentos.filter(d => d.ejercicio === estado.ejercicio).slice().reverse();
+    vista.innerHTML = titulo('Documentos') + `
+      <form id="form-documentos" class="tarjeta barra">
+        <label class="campo">Ficheros (Excel, PDF, Word…)<input type="file" name="ficheros" multiple required></label>
+        <label class="campo ancho">Descripción (opcional)<input name="descripcion"></label>
+        <button class="principal"${subiendo ? ' disabled' : ''}>Subir a Drive</button>
+      </form>
+      <p class="nota">Se guardan en la carpeta <code>${esc(window.CONFIG.carpeta)}</code> de su Google Drive, dentro de una subcarpeta por empresa, y quedan anotados en el ejercicio ${estado.ejercicio}.</p>
+      ${lista.length ? `<div class="tarjeta tabla"><table><thead><tr><th>Fichero</th><th>Descripción</th><th>Subido</th><th class="num">Tamaño</th><th></th></tr></thead>
+      <tbody>${lista.map(d => `<tr><td>${esc(d.nombre)}</td><td>${esc(d.descripcion)}</td><td>${d.fecha ? esc(fechaEs(d.fecha)) : ''}</td><td class="num">${tamanoLegible(d.tamano)}</td>
+        <td class="num"><button class="enlace" data-accion="bajar-documento" data-id="${esc(d.driveId)}">Descargar</button>
+        <a href="https://drive.google.com/file/d/${esc(d.driveId)}/view" target="_blank" rel="noopener noreferrer">Abrir en Drive</a>
+        <button class="enlace mal" data-accion="borrar-documento" data-id="${esc(d.driveId)}">Eliminar</button></td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="tarjeta">No hay documentos en este ejercicio.</p>'}`;
+  }
+
+  const nombreCarpeta = e => (e.nombre + (e.nif ? ' ' + e.nif : '')).trim();
+
+  async function subirDocumentos(ficheros, descripcion) {
+    if (subiendo) return;
+    const destino = empresa(), anio = estado.ejercicio;
+    const { nombre, nif } = destino;
+    let hechos = 0;
+    subiendo = true;
+    if (estado.pestana === 'documentos') pintar();
+    try {
+      for (const f of ficheros) {
+        avisar('Subiendo ' + (hechos + 1) + ' de ' + ficheros.length + ': ' + f.name);
+        const driveId = await drive.subirDocumento(f, nombreCarpeta(destino));
+        // Los datos pueden haberse recargado mientras se subía.
+        const e = datos.empresas.find(x => x.nombre === nombre && x.nif === nif);
+        if (!e) throw new Error('La empresa ya no existe; el fichero ha quedado en Drive.');
+        e.documentos.push({ driveId, nombre: f.name, tipo: f.type, tamano: f.size, ejercicio: anio, fecha: hoy(), descripcion });
+        hechos++;
+        guardar();
+      }
+      avisar(hechos === 1 ? 'Documento guardado en Drive.' : hechos + ' documentos guardados en Drive.');
+    } catch (e) {
+      avisar('Subidos ' + hechos + ' de ' + ficheros.length + '. ' + e.message, true,
+        e.codigo === 'sesion' ? '<button data-accion="reconectar">Volver a conectar</button>' : '');
+    } finally {
+      subiendo = false;
+      if (estado.pestana === 'documentos') pintar();
+    }
+  }
+
+  const errorDrive = e => avisar(e.message, true, e.codigo === 'sesion' ? '<button data-accion="reconectar">Volver a conectar</button>' : '');
+
   // ---------- Empresas y copias ----------
   function vistaAjustes() {
     const e = empresa();
@@ -336,15 +520,16 @@
       </tbody></table></div>` : ''}
       ${cierre}
       <div class="tarjeta"><h3 style="margin-top:0">Copia de seguridad</h3>
-        <p class="nota">Los datos se guardan solo en este navegador. Si borra los datos de navegación se pierden: descargue copias con frecuencia.</p>
+        <p class="nota">Los datos se guardan en <code>${esc(window.CONFIG.fichero)}</code>, en su Google Drive. Conviene descargar una copia de vez en cuando.</p>
         <div class="barra">
-          <button data-accion="copia"${datos.empresas.length ? '' : ' disabled'}>Descargar copia</button>
+          <button data-accion="copia"${datos.empresas.length ? '' : ' disabled'}>Descargar copia (JSON)</button>
+          <button data-accion="copia-sqlite">Descargar SQLite</button>
           <label class="campo">Restaurar copia (sustituye todos los datos)<input type="file" id="restaurar" accept=".json,application/json"></label>
         </div>
       </div>`;
   }
 
-  const VISTAS = { asiento: vistaAsiento, diario: vistaDiario, mayor: vistaMayor, sumas: vistaSumas, balance: vistaBalance, pyg: vistaPyg, plan: vistaPlan, ajustes: vistaAjustes };
+  const VISTAS = { asiento: vistaAsiento, diario: vistaDiario, mayor: vistaMayor, sumas: vistaSumas, balance: vistaBalance, pyg: vistaPyg, plan: vistaPlan, documentos: vistaDocumentos, ajustes: vistaAjustes };
 
   // ---------- Acciones ----------
   const ACCIONES = {
@@ -396,7 +581,7 @@
     },
     'borrar-empresa': id => {
       const e = datos.empresas.find(x => x.id === id);
-      if (!confirm('¿Eliminar la empresa "' + e.nombre + '" y todos sus asientos? No se puede deshacer.')) return;
+      if (!confirm('¿Eliminar la empresa "' + e.nombre + '" y todos sus asientos? No se puede deshacer.' + (e.documentos.length ? ' Sus documentos seguirán en Google Drive.' : ''))) return;
       datos.empresas = datos.empresas.filter(x => x.id !== id);
       if (estado.empresa === id) { estado.empresa = datos.empresas[0] ? datos.empresas[0].id : null; estado.borrador = null; }
       guardar(); pintar();
@@ -428,7 +613,31 @@
       estado.borrador = null;
       guardar(); pintar();
     },
-    copia: () => descargar('ContaGestion copia ' + hoy() + '.json', JSON.stringify(datos, null, 1), 'application/json')
+    'bajar-documento': driveId => {
+      const d = empresa().documentos.find(x => x.driveId === driveId);
+      drive.descargarDocumento(driveId).then(b => descargar(d.nombre, b, d.tipo)).catch(errorDrive);
+    },
+    'borrar-documento': driveId => {
+      const e = empresa(), d = e.documentos.find(x => x.driveId === driveId);
+      if (!confirm('¿Enviar "' + d.nombre + '" a la papelera de Google Drive?')) return;
+      const quitar = () => {
+        for (const x of datos.empresas) x.documentos = x.documentos.filter(y => y.driveId !== driveId);
+        guardar(); pintar();
+      };
+      drive.aPapelera(driveId).then(quitar).catch(err => (err.codigo === 'noexiste' ? quitar() : errorDrive(err)));
+    },
+    copia: () => descargar('ContaGestion copia ' + hoy() + '.json', JSON.stringify(datos, null, 1), 'application/json'),
+    'copia-sqlite': () => descargar('ContaGestion copia ' + hoy() + '.sqlite', window.Db.escribir(sql, datos), 'application/vnd.sqlite3'),
+    conectar: (_, boton) => {
+      boton.disabled = true;
+      return conectar().catch(e => { indicar(''); avisar(e.message, true); }).finally(() => (boton.disabled = false));
+    },
+    reconectar: () => pedirAcceso().then(sincronizar).catch(e => avisar(e.message, true, '<button data-accion="reconectar">Volver a conectar</button><button data-accion="copia">Descargar copia</button>')),
+    reintentar: () => sincronizar(),
+    recargar: () => {
+      if (!confirm('Se perderán los cambios que no se han guardado. ¿Continuar?')) return;
+      recargar().then(() => ($('#aviso').hidden = true)).catch(e => avisar(e.message, true, '<button data-accion="recargar">Reintentar</button><button data-accion="copia">Descargar copia</button>'));
+    }
   };
 
   document.addEventListener('click', ev => {
@@ -466,10 +675,11 @@
       const nuevo = C.leerCopia(JSON.parse(await fichero.text()));
       if (datos.empresas.length && !confirm('La copia sustituirá TODOS los datos actuales. ¿Continuar?')) return pintar();
       datos = nuevo;
-      bloqueado = false;
       estado.empresa = datos.empresas[0] ? datos.empresas[0].id : null;
       estado.borrador = null;
       guardar(); pintar(); avisar('Copia restaurada.');
+      // El fichero cargado también se conserva en Drive.
+      drive.subirDocumento(fichero, 'Copias restauradas').catch(errorDrive);
     } catch (e) {
       pintar();
       avisar(e instanceof SyntaxError ? 'El fichero no es una copia válida.' : e.message, true);
@@ -480,11 +690,16 @@
     ev.preventDefault();
     const f = ev.target;
     if (f.id === 'form-asiento') guardarAsiento();
+    else if (f.id === 'form-documentos') {
+      const ficheros = [...f.elements.ficheros.files];
+      if (!ficheros.length) { avisar('Elija al menos un fichero.', true); return; }
+      subirDocumentos(ficheros, f.elements.descripcion.value.trim());
+    }
     else if (f.id === 'form-empresa') {
       const nombre = f.elements.nombre.value.trim();
       if (!nombre) return;
       const id = nuevoId('e', datos.empresas);
-      datos.empresas.push({ id, nombre, nif: f.elements.nif.value.trim().toUpperCase(), cuentas: window.PLAN_BASE.map(c => Object.assign({}, c)), asientos: [], cerrados: [] });
+      datos.empresas.push({ id, nombre, nif: f.elements.nif.value.trim().toUpperCase(), cuentas: window.PLAN_BASE.map(c => Object.assign({}, c)), asientos: [], cerrados: [], documentos: [] });
       estado.empresa = id;
       estado.borrador = null;
       guardar(); ir('asiento'); avisar('Empresa creada con el plan de cuentas base.');
@@ -497,8 +712,10 @@
     }
   });
 
-  // Otra pestaña ha guardado: se recarga para no pisar sus cambios.
-  window.addEventListener('storage', ev => { if (ev.key === CLAVE) location.reload(); });
+  document.addEventListener('visibilitychange', comprobarCambios);
+  window.addEventListener('beforeunload', ev => {
+    if (pendiente || guardando || subiendo) { ev.preventDefault(); ev.returnValue = ''; }
+  });
 
   pintar();
 })();
