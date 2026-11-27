@@ -121,11 +121,13 @@ test('borrar empresa e importar copia', async () => {
   await bien(db.from('empresas').delete().eq('id', e.id));
   assert.deepStrictEqual(await bien((await entrar(f)).from('empresas').select('*')), []);
 
+  let cierre;
   const r = await db.importar({
     empresas: [{ id: 'e-1', nombre: 'Importada', datos: {} }],
     obligaciones: [{ id: 'o-1', empresa_id: 'e-1', area: 'fiscal', nombre: '111' }],
     registros: [{ id: 'r-1', empresa_id: 'e-1', tipo: 'intra', datos: { n: 1 } }, { id: 'r-2', empresa_id: 'no-existe', tipo: 'prs', datos: {} }]
-  }, [{ path: 'e-1/a.pdf', blob: async () => new Blob(['pdf']) }]);
+  }, [{ path: 'e-1/a.pdf', blob: async () => new Blob(['pdf']) }], () => { cierre = cierre || db.auth.signOut(); });
+  assert.match((await cierre).error.message, /importación/, 'no se cierra la sesión importando');
   assert.deepStrictEqual(r.hechas, { empresas: 1, obligaciones: 1, conciliaciones: 0, registros: 1, archivos: 1 });
   assert.strictEqual(r.avisos.length, 1);
   const otra = await entrar(f);

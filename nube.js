@@ -681,6 +681,8 @@
       async signInWithPassword() { return { error: { message: 'Use el acceso con Google.' } }; },
       async signUp() { return { data: {}, error: { message: 'Use el acceso con Google.' } }; },
       async signOut() {
+        // No se cierra (tampoco por inactividad) a mitad de una importación.
+        if (importando) return { error: { message: 'Hay una importación en curso.' } };
         await sincronizar();
         if (sucias.size) return { error: { message: 'Hay cambios sin guardar.' } };
         usuario = null; acceso = null; empresas = new Map(); permisos = new Map();
@@ -691,7 +693,16 @@
 
     // ----- Importar una copia de seguridad de la aplicación anterior -----
     // tablas: { empresas, obligaciones, conciliaciones, registros }; archivos: [{ path, blob }]
+    let importando = false;
     async function importar(tablas, archivos = [], progreso = () => {}) {
+      importando = true;
+      try {
+        return await volcar(tablas, archivos, progreso);
+      } finally {
+        importando = false;
+      }
+    }
+    async function volcar(tablas, archivos, progreso) {
       const hechas = { empresas: 0, obligaciones: 0, conciliaciones: 0, registros: 0, archivos: 0 }, avisos = [];
       for (const tabla of ['empresas', 'obligaciones', 'conciliaciones', 'registros']) {
         const filas = tablas[tabla] || [];
@@ -723,7 +734,7 @@
       usuarios,
       importar,
       sincronizar,
-      pendiente: () => sucias.size > 0 || subiendo > 0
+      pendiente: () => importando || sucias.size > 0 || subiendo > 0
     };
   }
 
