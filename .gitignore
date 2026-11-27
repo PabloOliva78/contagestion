@@ -1,0 +1,7 @@
+desktop.ini
+.claude/
+*.log
+# Copias de seguridad y exportaciones: contienen datos contables
+*.json
+*.csv
+*.xlsx
