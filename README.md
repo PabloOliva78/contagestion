@@ -1,10 +1,11 @@
 # ContaGestión
 
-Aplicación de contabilidad por partida doble basada en el Plan General Contable español. Se usa desde el navegador y guarda todo en la carpeta **BASE DATOS SQLITE** de su Google Drive: la base de datos `contagestion.sqlite` y los documentos que se carguen.
+Aplicación de contabilidad por partida doble basada en el Plan General Contable español. Se usa desde el navegador y guarda todo en **Google Drive**: una base de datos SQLite por empresa y los documentos que se carguen.
 
 ## Funciones
 
 - Varias empresas y ejercicios.
+- Usuarios y roles por empresa.
 - Plan de cuentas base ampliable con subcuentas.
 - Asientos con comprobación de cuadre, modificación y eliminación.
 - Diario, mayor, sumas y saldos.
@@ -13,25 +14,50 @@ Aplicación de contabilidad por partida doble basada en el Plan General Contable
 - Exportación a CSV, impresión / PDF y copias de seguridad (JSON o SQLite).
 - Documentos (Excel, PDF, Word o cualquier fichero) por empresa y ejercicio.
 
+## Organización en Drive
+
+```
+BASE DATOS SQLITE/
+  Nombre de la empresa NIF/
+    contagestion.sqlite
+    documentos...
+```
+
+La aplicación reconoce las carpetas de empresa por una marca interna: puede moverlas, pero no saque `contagestion.sqlite` de su carpeta ni la modifique con otros programas (al guardar se reescribe entera). Las carpetas copiadas a mano no aparecen.
+
+## Usuarios y roles
+
+| Rol | Puede | Permiso en Drive |
+| --- | --- | --- |
+| Administrador | Todo, incluidos usuarios y eliminar la empresa | Propietario de la carpeta |
+| Gestor | Ver y modificar, subir documentos | Editor |
+| Consulta | Solo ver y descargar | Lector |
+
+El administrador da acceso desde la pestaña **Usuarios**, que comparte la carpeta de la empresa. Los roles los hace cumplir Google Drive. Mientras la aplicación esté en modo de prueba hay que añadir además cada correo en Google Cloud (**Público → Usuarios de prueba**, máximo 100).
+
+- Un usuario con acceso puede abrir los ficheros directamente en Drive.
+- Dos personas no pueden guardar a la vez la misma empresa: la segunda recibe un aviso y debe recargar.
+- Solo el propietario de un fichero puede enviarlo a la papelera. Si el administrador elimina de la lista un documento subido por un gestor, el fichero sigue en Drive.
+
+## Permiso de Google
+
+La aplicación pide acceso a **todo el Drive** del usuario (`https://www.googleapis.com/auth/drive`), necesario para abrir las empresas compartidas. El código solo actúa sobre las carpetas de ContaGestión. El acceso dura una hora y no se guarda. Con este permiso la aplicación no se puede publicar sin la verificación de Google: manténgala en modo de prueba.
+
 ## Configurar Google Drive (una sola vez)
 
-1. Entre en <https://console.cloud.google.com> con la cuenta de Google donde quiera guardar los datos y cree un proyecto (por ejemplo, `ContaGestion`).
+1. Entre en <https://console.cloud.google.com> y cree un proyecto.
 2. En **APIs y servicios → Biblioteca**, active **Google Drive API**.
-3. En **Google Auth Platform** (pantalla de consentimiento): nombre de la aplicación `ContaGestión`, su correo de asistencia y público **Externo**. Mientras esté en modo de prueba, añada su cuenta en **Público → Usuarios de prueba**.
-4. En **Clientes → Crear cliente**, tipo **Aplicación web**. En **Orígenes autorizados de JavaScript** añada la dirección de la web **sin ruta** (por ejemplo, `https://pablooliva78.github.io`). No hacen falta URI de redirección.
-5. Copie el **ID de cliente** (termina en `.apps.googleusercontent.com`) en `config.js`, campo `googleClientId`. No use ni publique el secreto de cliente.
+3. En **Google Auth Platform**: nombre `ContaGestión`, correo de asistencia y público **Externo**. Añada los correos en **Público → Usuarios de prueba**.
+4. En **Clientes → Crear cliente**, tipo **Aplicación web**. En **Orígenes autorizados de JavaScript** añada la dirección de la web sin ruta (por ejemplo, `https://pablooliva78.github.io`).
+5. Copie el **ID de cliente** en `config.js`. No use ni publique el secreto de cliente.
 
 ## Uso
 
-Abra la página publicada y pulse **Iniciar sesión con Google**. La primera vez se crean la carpeta `BASE DATOS SQLITE` y, dentro, `contagestion.sqlite`. Puede mover la carpeta entera, pero no cambie su nombre ni saque la base de datos de ella. No la cree a mano: la aplicación no la vería y crearía otra.
+Abra la página publicada y pulse **Iniciar sesión con Google**. Cada cambio se sube a Drive: compruebe que arriba aparece *Guardado en Drive* antes de cerrar.
 
-Los documentos se guardan como ficheros normales en una subcarpeta por empresa; la base de datos solo guarda su índice (nombre, ejercicio, descripción). Al eliminarlos van a la papelera de Drive. Los ficheros copiados a mano en la carpeta no aparecen en la aplicación. Al restaurar una copia antigua, los documentos subidos después dejan de figurar en la lista, aunque siguen en Drive.
+Al restaurar una copia JSON se sustituyen las empresas incluidas en ella (o se crean); las demás no se tocan.
 
-- Cada cambio se sube a Drive. Compruebe que arriba aparece *Guardado en Drive* antes de cerrar.
-- La sesión de Google dura una hora; después se pide volver a conectar.
-- No trabaje a la vez desde dos equipos: si el fichero ha cambiado, la aplicación no lo sobrescribe y avisa.
-- La aplicación solo puede ver los ficheros que ella crea (permiso `drive.file`). Un `.sqlite` subido a mano no lo verá.
-- No modifique el fichero con otros programas: al guardar se reescribe entero y se perderían las tablas añadidas.
+La versión anterior guardaba todas las empresas en un solo fichero. Al conectar se separan automáticamente y el fichero antiguo se renombra a `contagestion-version-anterior.sqlite`.
 
 ## Base de datos
 
@@ -44,7 +70,7 @@ node --test tests/core.test.js tests/drive.test.js
 node servidor.js
 ```
 
-Para probar en local, añada `http://localhost:8123` a los orígenes autorizados.
+Para probar en local con Google, añada `http://localhost:8123` a los orígenes autorizados.
 
 Incluye [sql.js](https://github.com/sql-js/sql.js) 1.17.0 (licencia MIT, ver `vendor/sql.js-LICENSE.txt`).
 

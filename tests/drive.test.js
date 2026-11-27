@@ -3,6 +3,7 @@ const assert = require('node:assert');
 const initSqlJs = require('../vendor/sql-wasm.js');
 const Db = require('../db.js');
 const Drive = require('../drive.js');
+const crearFalso = require('./drive-falso.js');
 const PLAN = require('../plan.js');
 
 const ejemplo = () => ({
@@ -38,82 +39,77 @@ test('SQLite: rechaza ficheros ajenos', async () => {
   assert.throws(() => Db.leer(SQL, otra.export()), /No se puede leer/);
 });
 
-// Drive simulado en memoria: carpetas, ficheros y revisiones.
-function falso() {
-  const f = { ficheros: [], caducado: false };
-  const meta = x => ({ id: x.id, name: x.name, headRevisionId: 'r' + x.revision, trashed: x.trashed });
-  const nuevo = m => {
-    const x = Object.assign({ id: 'f' + (f.ficheros.length + 1), revision: 0, trashed: false, parents: [], bytes: null }, m);
-    f.ficheros.push(x);
-    return x;
-  };
-  f.fetch = async (url, o) => {
-    assert.strictEqual(o.headers.Authorization, 'Bearer t');
-    if (f.caducado) return new Response('{}', { status: 401 });
-    const u = new URL(url), metodo = o.method || 'GET', id = u.pathname.split('/files/')[1];
-    const x = f.ficheros.find(y => y.id === id);
-    if (u.searchParams.get('uploadType') === 'resumable') {
-      const creado = nuevo(JSON.parse(o.body));
-      return new Response('', { headers: { Location: 'https://www.googleapis.com/upload/drive/v3/files/' + creado.id + '?sesion=1' } });
-    }
-    if (metodo === 'PUT' || u.searchParams.get('uploadType') === 'media') {
-      x.revision++;
-      x.bytes = new Uint8Array(await o.body.arrayBuffer());
-      return Response.json(meta(x));
-    }
-    if (metodo === 'POST') return Response.json(meta(nuevo(JSON.parse(o.body))));
-    if (metodo === 'PATCH') return Response.json(meta(Object.assign(x, JSON.parse(o.body))));
-    if (u.searchParams.has('q')) {
-      const q = u.searchParams.get('q');
-      const nombre = q.match(/name = '((?:\\.|[^'])*)'/)[1].replace(/\\(.)/g, '$1');
-      const padre = (q.match(/'([^']+)' in parents/) || [])[1];
-      return Response.json({ files: f.ficheros.filter(y => !y.trashed && y.name === nombre && (!padre || y.parents.includes(padre))).map(meta) });
-    }
-    if (!x) return new Response('{}', { status: 404 });
-    if (u.searchParams.get('alt') === 'media') return new Response(x.bytes);
-    return Response.json(meta(x));
-  };
-  f.cliente = () => Drive.crear({ carpeta: 'BASE DATOS SQLITE', nombre: 'contagestion.sqlite', token: () => 't', fetch: f.fetch });
+const CORREO_A = 'admin@ejemplo.test', CORREO_B = 'otro@ejemplo.test';
+function entorno() {
+  const f = crearFalso();
+  f.cliente = (correo = CORREO_A) => Drive.crear({ carpeta: 'BASE DATOS SQLITE', nombre: 'contagestion.sqlite', token: () => 't', fetch: f.fetch(correo) });
   return f;
 }
+const bytes = (...n) => new Uint8Array(n);
 
-test('Drive: crea la base en su carpeta, la abre y la guarda', async () => {
-  const f = falso(), a = f.cliente();
-  assert.deepStrictEqual(await a.buscar(), []);
-  await a.crear(new Uint8Array([1, 2]));
-  await a.guardar(new Uint8Array([3, 4]));
-  const b = f.cliente();
-  assert.deepStrictEqual([...await b.abrir((await b.buscar())[0])], [3, 4]);
-  assert.deepStrictEqual(f.ficheros.map(x => x.name), ['BASE DATOS SQLITE', 'contagestion.sqlite']);
-  assert.deepStrictEqual(f.ficheros[1].parents, ['f1']);
+test('Drive: una carpeta y una base por empresa', async () => {
+  const f = entorno(), a = f.cliente();
+  const r = await a.crearEmpresa("Empresa 'A'", bytes(1));
+  await a.crearEmpresa('Empresa B', bytes(2));
+  assert.strictEqual(r.rol, 'admin');
+  assert.deepStrictEqual(f.ficheros.map(x => x.name), ['BASE DATOS SQLITE', "Empresa 'A'", 'contagestion.sqlite', 'Empresa B', 'contagestion.sqlite']);
+  await assert.rejects(a.crearEmpresa('Empresa B', bytes(3)), { codigo: 'existe' });
+  await a.guardar(r, bytes(9));
+  const lista = await f.cliente().listarEmpresas();
+  assert.strictEqual(lista.length, 2);
+  assert.deepStrictEqual([...await a.leer(lista[0].fichero)], [9]);
 });
 
-test('Drive: documentos en una subcarpeta por empresa', async () => {
-  const f = falso(), a = f.cliente();
-  const doc = new File(['hola'], "factura d'abril.pdf", { type: 'application/pdf' });
-  const id = await a.subirDocumento(doc, "Empresa 'A'");
-  await a.subirDocumento(doc, "Empresa 'A'");
-  const otro = f.cliente();
-  await otro.subirDocumento(doc, "Empresa 'A'");
-  assert.strictEqual(f.ficheros.filter(x => x.mimeType === 'application/vnd.google-apps.folder').length, 2, 'no duplica carpetas');
-  assert.strictEqual(await (await a.descargarDocumento(id)).text(), 'hola');
-  await a.aPapelera(id);
+test('Drive: acceso y roles', async () => {
+  const f = entorno(), a = f.cliente(), b = f.cliente(CORREO_B);
+  const r = await a.crearEmpresa('A', bytes(1));
+  await a.crearEmpresa('Privada', bytes(1));
+  assert.deepStrictEqual(await b.listarEmpresas(), [], 'sin acceso no ve nada');
+
+  await a.darAcceso(r.carpeta, CORREO_B, 'reader');
+  let [suya] = await b.listarEmpresas();
+  assert.strictEqual(suya.rol, 'consulta');
+  assert.strictEqual(suya.propietario, CORREO_A);
+  await assert.rejects(b.guardar(suya, bytes(7)), { codigo: 'permiso' });
+  await assert.rejects(b.darAcceso(r.carpeta, 'x@ejemplo.test', 'writer'), { codigo: 'permiso' });
+
+  await a.darAcceso(r.carpeta, CORREO_B.toUpperCase(), 'writer');
+  assert.strictEqual((await a.permisos(r.carpeta)).length, 2, 'cambia el rol sin duplicar');
+  [suya] = await b.listarEmpresas();
+  assert.strictEqual(suya.rol, 'gestor');
+  await b.guardar(suya, bytes(8));
+  await assert.rejects(a.guardar(r, bytes(9)), { codigo: 'conflicto' });
+  await assert.rejects(b.papeleraEmpresa(r.carpeta), { codigo: 'permiso' });
+  await assert.rejects(a.darAcceso(r.carpeta, CORREO_B, 'owner'), /Rol no válido/);
+
+  const [, permiso] = await a.permisos(r.carpeta);
+  await a.quitarAcceso(r.carpeta, permiso.id);
+  assert.deepStrictEqual(await b.listarEmpresas(), []);
+});
+
+test('Drive: documentos solo dentro de su empresa', async () => {
+  const f = entorno(), a = f.cliente();
+  const r = await a.crearEmpresa('A', bytes(1)), otra = await a.crearEmpresa('B', bytes(1));
+  const id = await a.subirDocumento(new File(['hola'], "factura d'abril.pdf", { type: 'application/pdf' }), r.carpeta);
+  assert.strictEqual(await (await a.descargarDocumento(id, r.carpeta)).text(), 'hola');
+  await assert.rejects(a.descargarDocumento(id, otra.carpeta), { codigo: 'ajeno' });
+  await assert.rejects(a.aPapelera(id, otra.carpeta), { codigo: 'ajeno' });
+  await a.aPapelera(id, r.carpeta);
   assert.ok(f.ficheros.find(x => x.id === id).trashed);
+  await a.papeleraEmpresa(otra.carpeta);
+  assert.strictEqual((await a.listarEmpresas()).length, 1);
 });
 
-test('Drive: no pisa lo guardado por otro equipo', async () => {
-  const f = falso(), a = f.cliente(), b = f.cliente();
-  await a.crear(new Uint8Array([1]));
-  await b.abrir((await b.buscar())[0]);
-  await b.guardar(new Uint8Array([2]));
-  await assert.rejects(a.guardar(new Uint8Array([9])), { codigo: 'conflicto' });
-  assert.deepStrictEqual([...f.ficheros[1].bytes], [2]);
+test('Drive: localiza la base de la versión anterior sin crear nada', async () => {
+  const f = entorno(), a = f.cliente();
+  assert.strictEqual(await a.antigua(), null);
+  assert.strictEqual(f.ficheros.length, 0);
 });
 
 test('Drive: sesión caducada y sin conexión', async () => {
-  const f = falso();
+  const f = entorno();
   f.caducado = true;
-  await assert.rejects(f.cliente().buscar(), { codigo: 'sesion' });
-  await assert.rejects(Drive.crear({ carpeta: 'c', nombre: 'x', token: () => null, fetch: f.fetch }).buscar(), { codigo: 'sesion' });
-  await assert.rejects(Drive.crear({ carpeta: 'c', nombre: 'x', token: () => 't', fetch: async () => { throw new TypeError(); } }).buscar(), { codigo: 'red' });
+  await assert.rejects(f.cliente().listarEmpresas(), { codigo: 'sesion' });
+  await assert.rejects(Drive.crear({ carpeta: 'c', nombre: 'x', token: () => null, fetch: f.fetch(CORREO_A) }).listarEmpresas(), { codigo: 'sesion' });
+  await assert.rejects(Drive.crear({ carpeta: 'c', nombre: 'x', token: () => 't', fetch: async () => { throw new TypeError(); } }).listarEmpresas(), { codigo: 'red' });
 });
