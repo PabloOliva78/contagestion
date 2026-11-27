@@ -27,6 +27,7 @@
     f.fetch = correo => async (url, o = {}) => {
       if (f.caducado) return no(401);
       const u = new URL(url), metodo = o.method || 'GET';
+      if (u.pathname.endsWith('/about')) return Response.json({ user: { emailAddress: correo, displayName: correo.split('@')[0] } });
       const [id, sub, idPermiso] = (u.pathname.split('/files/')[1] || '').split('/');
       const x = f.ficheros.find(y => y.id === id);
       if (id && (!x || !permisoDe(x, correo))) return no(404);
@@ -72,7 +73,7 @@
           (!nombre || y.name === nombre.replace(/\\(.)/g, '$1')) &&
           (!padre || y.parents.includes(padre)) &&
           (!q.includes("'me' in owners") || y.owner === correo) &&
-          (!q.includes('appProperties') || (y.appProperties || {}).contagestion === 'empresa')
+          (!q.includes('appProperties') || (y.appProperties || {}).contagestion === (q.match(/value='([^']+)'/) || [])[1])
         ).map(y => meta(y, correo)) });
       }
       if (u.searchParams.get('alt') === 'media') return new Response(x.bytes);

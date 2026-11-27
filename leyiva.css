@@ -1,0 +1,68 @@
+/* Bloque 10 · Exenciones y Leyes */
+.ley-cab { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; padding: .6rem .9rem; margin-bottom: .6rem; border: 1px solid var(--line); border-left: 4px solid var(--ink, #1f3864); border-radius: 8px; background: var(--card); }
+.ley-cab span { color: var(--muted); font-size: .85rem; flex: 1; }
+.ley-msg { padding: .5rem .8rem; border-radius: 6px; background: var(--ok-bg, #e8f5ec); border: 1px solid var(--line); }
+.ley-aviso { padding: .6rem .9rem; border-radius: 6px; background: var(--warn-bg, #fff4e0); border: 1px solid var(--line); }
+.ley-ok { padding: .6rem .9rem; border-radius: 6px; background: var(--ok-bg, #e8f5ec); }
+.ley-buscar { max-width: 560px; margin: .2rem 0 .8rem; }
+.ley-temas { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: .8rem; }
+.ley-tema { border: 1px solid var(--line); border-radius: 8px; background: var(--card); padding: .6rem .9rem; margin-bottom: .8rem; }
+.ley-temas .ley-tema { margin-bottom: 0; }
+.ley-tema h4 { margin: 0 0 .2rem; color: var(--ink, #1f3864); }
+.ley-art { border-top: 1px solid var(--line); padding: .25rem 0; }
+.ley-art summary { cursor: pointer; font-size: .9rem; }
+.ley-txt { white-space: pre-wrap; font-size: .85rem; line-height: 1.45; padding: .4rem .2rem .6rem; max-height: 420px; overflow: auto; }
+.ley-ref { white-space: nowrap; font-weight: 600; width: 1%; }
+.ley-reglas { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0 .8rem; }
+.ley-regla { text-align: left; display: grid; gap: .1rem; padding: .45rem .7rem; border-left: 4px solid var(--muted); max-width: 330px; }
+.ley-regla small { color: var(--muted); }
+.ley-regla.error { border-left-color: var(--danger, #c62828); }
+.ley-regla.aviso { border-left-color: #e08a00; }
+.ley-regla.on { outline: 2px solid var(--ink, #1f3864); }
+.ley-tag { display: inline-block; margin: 0 .3rem .2rem 0; padding: .05rem .5rem; border-radius: 99px; font-size: .78rem; border: 1px solid var(--line); }
+.ley-tag.error { background: #fde3e3; color: #8a1c1c; }
+.ley-tag.aviso { background: #fff0d4; color: #7a4a00; }
+.ley-preg { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+.ley-preg .ley-buscar { flex: 1; margin: 0; min-width: 260px; }
+.ley-resp { border: 1px solid var(--line); border-left: 4px solid var(--ink, #1f3864); border-radius: 8px; background: var(--card); padding: .6rem 1rem; margin: .8rem 0; }
+.ley-hit { border-top: 1px solid var(--line); padding: .4rem 0; }
+.ley-hit h5 { margin: .2rem 0; }
+.ley-hit p { margin: .25rem 0; font-size: .9rem; }
+.ley-hit mark { background: #ffe58a; color: inherit; border-radius: 2px; }
+.ley-sug { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .8rem; }
+td.num { text-align: right; white-space: nowrap; }
+@media (prefers-color-scheme: dark) {
+  .ley-tag.error { background: #4a2020; color: #ffc9c9; }
+  .ley-tag.aviso { background: #4a3a14; color: #ffdf9e; }
+}
+.ley-fijo { position: sticky; top: calc(var(--tabsH, 64px) / var(--z, 1)); z-index: 20; background: var(--bg); padding-bottom: .4rem; box-shadow: 0 4px 8px rgba(31,56,100,.12); }
+.ley-fijo .dropzone { position: static !important; box-shadow: none !important; margin-bottom: .4rem; }
+button.ley-art { display: flex; justify-content: space-between; align-items: center; gap: .8rem; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; padding: .5rem .3rem; font-size: .92rem; }
+button.ley-art:hover { background: var(--bg); }
+button.ley-art i { font-style: normal; color: var(--ink, #1f3864); font-weight: 600; white-space: nowrap; }
+.ley-ov { position: fixed; inset: 0; z-index: 1000; background: var(--bg); display: flex; flex-direction: column; }
+.ley-ov-barra { display: flex; align-items: center; gap: .6rem; padding: .7rem 1.2rem; background: var(--card); border-bottom: 3px solid var(--ink, #1f3864); }
+.ley-ov-barra .space { flex: 1; }
+.ley-ov-cuerpo { flex: 1; min-height: 0; overflow: hidden; width: 100%; box-sizing: border-box; margin: 0; padding: 1rem 1.5rem 1.2rem; font-size: 1.05rem; line-height: 1.55; column-gap: 2.2rem; column-width: 24rem; column-fill: auto; } /* el texto va en columnas a lo ancho de la pantalla (subrayadoman.js ajusta columnas y letra para que quepa sin barra) */
+.ley-ov-cuerpo h2 { color: var(--ink, #1f3864); margin-top: 0; column-span: all; }
+.ley-ov-cuerpo > .hint { column-span: all; }
+.ley-ov-cuerpo > p { margin: 0 0 .7rem; text-align: justify; hyphens: auto; -webkit-hyphens: auto; }
+.ley-ov-cuerpo > p.inc { padding-left: .9em; }
+.ley-ov-cuerpo > p.hint { text-align: left; }
+.ley-ov-cuerpo mark.imp.imp-off, #leyExLista mark.imp.imp-off { background: transparent; color: inherit; padding: 0; }
+#leyExLista mark.imp { background: #ffe600; color: #111; border-radius: 2px; padding: 0 .1em; }
+#leyExLista mark.sub { color: inherit; border-radius: 2px; cursor: pointer; }
+#leyExLista mark.sub-v { background: #b7f0b1; }
+#leyExLista mark.sub-r { background: #ffc1d9; }
+#leyExLista mark.sub-a { background: #b9dcff; }
+.ley-ov-cuerpo mark.sub { color: inherit; border-radius: 2px; cursor: pointer; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.ley-ov-cuerpo mark.sub-v, #subBar .sub-v { background: #b7f0b1; }
+.ley-ov-cuerpo mark.sub-r, #subBar .sub-r { background: #ffc1d9; }
+.ley-ov-cuerpo mark.sub-a, #subBar .sub-a { background: #b9dcff; }
+#subBar { position: fixed; z-index: 1100; display: flex; align-items: center; gap: .5rem; background: var(--card, #fff); color: var(--text, #1d2330); border: 1px solid var(--line, #cfd5e0); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.22); padding: .35rem .6rem; font-size: .85rem; }
+#subBar .sub-c { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid rgba(0,0,0,.35); cursor: pointer; }
+#subBar .sub-q { font-size: .85rem; }
+.ley-ov-cuerpo mark { background: #ffe58a; color: inherit; }
+.ley-grupo { margin: 1rem 0 .2rem; font-size: .85rem; color: var(--ink, #1f3864); text-transform: uppercase; letter-spacing: .02em; }
+.ley-ov-cuerpo mark.imp { background: #ffe600; color: #111; border-radius: 2px; padding: 0 .1em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.ley-ov.sin-imp .ley-ov-cuerpo mark.imp { background: transparent; color: inherit; padding: 0; }

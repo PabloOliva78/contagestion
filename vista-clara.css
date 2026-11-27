@@ -1,0 +1,217 @@
+/* Vista clara (Administración › Vistas): cabecera a todo el ancho, botonera blanca a la izquierda y pestañas como tarjetas.
+   Todo va bajo .layout.v-clara, así que las otras dos vistas no cambian. */
+body:has(.layout.v-clara) { background: #f5f5f7; }
+.layout.v-clara { color-scheme: light; --bg: #f5f5f7; --card: #fff; --text: #1d1d1f; --muted: #6e6e73; --line: #e5e5ea; --primary: #0071e3; --primary-text: #fff;
+  --danger: #c62828; --warn-bg: #fdecea; --ok: #1b7f3b; --ok-bg: #e1f3e6; --cl-som: 0 1px 2px rgba(0,0,0,.04), 0 6px 20px rgba(0,0,0,.05);
+  grid-template-columns: 270px minmax(0, 1fr); gap: 0 14px; padding: 0 14px 14px; align-items: start; color: #1d1d1f;
+  font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif; }
+
+/* --- Cabecera: tarjeta blanca fija arriba, a todo el ancho --- */
+.layout.v-clara > header.doc { grid-column: 1 / -1; position: sticky; top: 0; z-index: 60; isolation: isolate; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px;
+  min-height: 0; margin: 0 -14px; padding: 26px 36px; background: none; color: #1d1d1f; white-space: nowrap; }
+.layout.v-clara > header.doc::before { content: ""; position: absolute; inset: 0; z-index: -2; background: #f5f5f7; }
+.layout.v-clara > header.doc::after { content: ""; position: absolute; inset: 14px; z-index: -1; background: #fff; border-radius: 20px; box-shadow: var(--cl-som); }
+.layout.v-clara > header.doc > * { flex: none; }
+.layout.v-clara header.doc .doc-l { gap: 14px; }
+.layout.v-clara header.doc .logo-emp { display: block; height: 64px; width: auto; max-width: 190px; max-height: none; object-fit: contain; background: #fff; border: 1px solid #ececf0; border-radius: 10px; padding: 4px; cursor: pointer; }
+.layout.v-clara header.doc span.logo-emp { display: none; }
+.layout.v-clara header.doc img.logo-prog { height: 44px; width: 44px; filter: none; }
+.layout.v-clara header.doc b.logo-txt { font-size: 13px; line-height: 1.2; letter-spacing: 0; font-weight: 600; color: #1d1d1f; padding-right: 16px; border-right: 1px solid #e5e5ea; }
+.layout.v-clara header.doc b.logo-txt small { display: block; font-size: 11.5px; font-weight: 600; color: #86868b; }
+.layout.v-clara header.doc .doc-sub { font-size: 11.5px; font-weight: 600; color: #86868b; }
+.layout.v-clara header.doc .doc-emp { font-size: 15px; font-weight: 600; text-transform: none; }
+.layout.v-clara header.doc .doc-per { font-size: 13px; font-weight: 400; color: #6e6e73; }
+.layout.v-clara header.doc h2 { flex: 1 1 200px; min-width: 0; text-align: center; padding: 0; color: #1d1d1f; font-size: 26px; font-weight: 700; letter-spacing: -.01em; line-height: 1.15; white-space: normal; text-wrap: balance; }
+.layout.v-clara header.doc h2 small { display: block; font-size: 13px; font-weight: 400; letter-spacing: 0; color: #6e6e73; }
+.layout.v-clara header.doc .doc-r { gap: 14px; color: #86868b; flex-wrap: nowrap; }
+.layout.v-clara header.doc .doc-r > div:last-child { font-size: 11.5px; font-weight: 600; text-align: left; }
+.layout.v-clara header.doc .doc-r b { color: #1d1d1f; font-size: 15px; font-weight: 600; }
+.layout.v-clara header.doc img.logo-hg { height: 50px; max-width: 170px; margin: 0; padding: 0; border-radius: 8px; }
+.layout.v-clara .doc-sel { gap: 10px; }
+.layout.v-clara .doc-sel label, .layout.v-clara .doc-sel .lbl { color: #86868b; font-size: 11.5px; font-weight: 600; gap: 3px; }
+.layout.v-clara .doc-sel .lbl { width: 260px; grid-template-columns: minmax(0, 1fr); }
+.layout.v-clara .doc-sel .two { grid-template-columns: 76px 170px; gap: 10px; }
+.layout.v-clara .doc-sel select, .layout.v-clara .doc-sel .sel-btn { background: #f2f2f7; color: #1d1d1f; border: 0; border-radius: 9px; padding: 6px 10px; font-size: 13.5px; font-weight: 500; }
+.layout.v-clara .doc-sel .sel-btn span { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; }
+
+/* --- Botonera izquierda: tarjeta blanca con los bloques como píldoras --- */
+.layout.v-clara > .lat { position: sticky; top: var(--hh, 0px); height: calc(100vh - var(--hh, 0px) - 14px); overflow: hidden; background: #fff; color: #1d1d1f;
+  border-radius: 20px; box-shadow: var(--cl-som); padding: 16px 14px 14px; gap: 8px; }
+.layout.v-clara .lat h1 { margin: 0 6px 2px; font-size: 16px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; color: #1d1d1f; }
+.layout.v-clara .lat.lat-nuevo .bl-nav { gap: 6px; }
+.layout.v-clara .lat.lat-nuevo .bl-nav .gpill { max-height: 56px; padding: 0 14px 0 8px; gap: 10px; background: #f2f2f7; color: #1d1d1f; border: 0; border-radius: 99px; box-shadow: none; }
+.layout.v-clara .lat.lat-nuevo .bl-nav .gpill:hover { background: #e8e8ed; transform: none; }
+.layout.v-clara .lat.lat-nuevo .bl-nav .gpill b { font-size: clamp(10px, 1.6vh, 13.5px); font-weight: 500; -webkit-line-clamp: 1; }
+.layout.v-clara .lat.lat-nuevo .bl-nav .gpill small { display: none; }
+.layout.v-clara .lat.lat-nuevo .bl-nav .gpill .gico { height: min(36px, 3.6vh); width: 54px; border-radius: 99px; padding: 3px; }
+.layout.v-clara .lat.lat-nuevo .bl-nav .gpill.act, .layout.v-clara .lat.lat-nuevo .bl-nav .gpill.abierto { background: #0071e3; color: #fff; }
+/* Borde azul en las píldoras de los bloques y en las pestañas (la pestaña abierta lleva el color de la empresa) */
+.layout.v-clara .lat.lat-nuevo .bl-nav .gpill { border: 2px solid #0071e3; }
+.layout.v-clara .tabs-wrap .tpills .tpill, .layout.v-clara .tabs-wrap .tpills .tpill:hover { border-color: #0071e3; }
+.layout.v-clara .tabs-wrap .tpills .tpill.on { border-color: var(--emp, #0071e3); }
+/* Color de la empresa elegida (--emp, el mismo de la pestaña abierta): fondo suave del menú, borde y bloque activo */
+.layout.v-clara > .lat.lat-nuevo { --emp: #0071e3; background: color-mix(in srgb, var(--emp) 12%, #fff); border: 2px solid var(--emp); }
+.layout.v-clara .lat.lat-nuevo .bl-nav .gpill { border-color: var(--emp); background: #fff; }
+.layout.v-clara .lat.lat-nuevo .bl-nav .gpill:hover { background: color-mix(in srgb, var(--emp) 10%, #fff); }
+.layout.v-clara .lat.lat-nuevo .bl-nav .gpill.act, .layout.v-clara .lat.lat-nuevo .bl-nav .gpill.abierto { background: var(--emp); color: #fff; }
+.layout.v-clara .lat.lat-nuevo .lat-ctl { border-top-color: color-mix(in srgb, var(--emp) 30%, #fff); }
+/* Solo un bloque marcado: al pulsar otro, el de la pestaña abierta deja de estar en azul */
+.layout.v-clara .lat.lat-nuevo .bl-nav:has(.gpill.abierto) .gpill.act:not(.abierto) { background: #fff; color: #1d1d1f; }
+.layout.v-clara .lat.lat-nuevo .bl-nav:has(.gpill.abierto) .gpill.act:not(.abierto):hover { background: color-mix(in srgb, var(--emp) 10%, #fff); }
+.layout.v-clara .lat.lat-nuevo .lat-ctl { gap: 7px; padding-top: 10px; border-top: 1px solid #ececf0; }
+.layout.v-clara .lat .zoom-c { margin: 0; color: #6e6e73; font-size: 12.5px; gap: 1px; }
+.layout.v-clara .lat .zoom-c button { background: #f2f2f7; color: #1d1d1f; border: 0; border-radius: 0; font-size: 12.5px; font-weight: 500; padding: 3px 10px; }
+.layout.v-clara .lat .zoom-c button:first-of-type { border-radius: 8px 0 0 8px; }
+.layout.v-clara .lat .zoom-c button:last-of-type { border-radius: 0 8px 8px 0; }
+.layout.v-clara .lat .zoom-c button.on { background: #0071e3; color: #fff; }
+.layout.v-clara .lat .exp-c { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.layout.v-clara .lat .exp-c .small { background: #f2f2f7; color: #1d1d1f; border: 0; border-radius: 8px; font-size: 12px; font-weight: 500; padding: 5px 4px; }
+.layout.v-clara .lat .prog-sub { margin: 0; color: #6e6e73; }
+.layout.v-clara .lat .prog-sub .prog-b { background: #e5e5ea; }
+.layout.v-clara .lat .prog-sub .prog-b i { background: #0071e3; }
+.layout.v-clara .lat > .hint { color: #6e6e73; }
+.layout.v-clara .lat > .hint:empty { display: none; }
+.layout.v-clara .lat.lat-nuevo .lat-pie { display: flex; align-items: center; justify-items: normal; gap: 10px; padding-top: 10px; border-top: 1px solid #ececf0; font-size: 12.5px; }
+.layout.v-clara .pie-av { flex: none; width: 30px; height: 30px; border-radius: 50%; background: #e5e5ea; color: #48484a; display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+.layout.v-clara .pie-tx { flex: 1; min-width: 0; display: grid; }
+.layout.v-clara .pie-tx b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layout.v-clara .pie-tx small { color: #86868b; font-size: 12px; line-height: 1.3; }
+.layout.v-clara .lat-pie #out { flex: none; background: #f2f2f7; color: #1d1d1f; border: 0; border-radius: 99px; font-size: 12px; font-weight: 500; padding: 4px 11px; }
+
+/* --- Zona principal: tarjeta blanca con las pestañas del bloque arriba, como tarjetas --- */
+.layout.v-clara > .princ { --bg: #fff; background: none; padding: 0; }
+/* Globos: cabecera, botonera, pestañas y contenido llevan borde azul; las pestañas van en un globo propio, fijo bajo la cabecera, y el contenido en otro debajo */
+.layout.v-clara > header.doc::after, .layout.v-clara > .lat, .layout.v-clara .tabs-wrap.tw-nuevo, .layout.v-clara .vista { border: 2px solid #0071e3; }
+.layout.v-clara .tabs-wrap.tw-nuevo { background: #fff; padding: 16px 20px; border-radius: 20px; box-shadow: 0 0 0 14px #f5f5f7; } /* el halo del color del fondo tapa lo que pasa por detrás de las esquinas al desplazar */
+.layout.v-clara .tabs-wrap.tw-nuevo + .vista { margin-top: 14px; }
+.layout.v-clara .tabs-wrap.tw-nuevo:empty + .vista { margin-top: 0; }
+.layout.v-clara .vista { background: #fff; border-radius: 20px; box-shadow: var(--cl-som); min-height: 45vh; }
+.layout.v-clara .tabs-wrap .tpills { flex-wrap: wrap; justify-content: center; gap: 10px; overflow: visible; padding: 0; }
+.layout.v-clara .tpills .tpill { flex: 1 1 150px; width: auto; max-width: 250px; min-width: 0; min-height: calc(96px * var(--pt, 1)); align-items: center; justify-content: flex-start; text-align: center; gap: 2px;
+  padding: 10px 13px; background: #f5f5f7; color: #1d1d1f; border: 2px solid transparent; border-radius: 16px; box-shadow: none; }
+.layout.v-clara .tpills .tpill:hover { border-color: #d2d2d7; transform: none; }
+.layout.v-clara .tpills .tpill.on { background: #fff; color: #1d1d1f; border-color: var(--emp, #0071e3); box-shadow: 0 4px 14px rgba(0,0,0,.1); }
+.layout.v-clara .tpills .tpill b { font-size: calc(13.5px * var(--pt, 1)); font-weight: 600; line-height: 1.25; }
+.layout.v-clara .tpills .tpill small, .layout.v-clara .tpills .tpill.on small { font-size: calc(12px * var(--pt, 1)); line-height: 1.3; color: #6e6e73; }
+.layout.v-clara .tpills .tpill .badge, .layout.v-clara .tpills .tpill .badge.amar, .layout.v-clara .tpills.compacto .tpill .badge { align-self: center; margin-top: auto; text-align: center;
+  font-size: calc(11.5px * var(--pt, 1)); font-weight: 600; padding: 1px 9px; border-radius: 99px; background: #e8e8ed; color: #6e6e73; }
+.layout.v-clara .tpills .tpill .badge.verde { background: #e5f6ea; color: #1c7a34; }
+.layout.v-clara .tpills .tpill .badge.rojo { background: #ffe9e7; color: #c4130b; }
+.layout.v-clara .tpills .tpill .badge.amar { background: #fff3c4; color: #6b4e00; }
+.layout.v-clara .tpills.compacto .tpill { flex: 1 1 112px; max-width: 190px; min-height: calc(54px * var(--pt, 1)); padding: 7px 11px; border-radius: 14px; }
+.layout.v-clara .tpills.compacto .tpill b { font-size: calc(12.5px * var(--pt, 1)); }
+/* Ancho fijado arrastrando el borde derecho de una pestaña, y alineación elegida en «Texto pestañas» (centro por defecto) */
+.layout.v-clara .tpills.fijo .tpill, .layout.v-clara .tpills.compacto.fijo .tpill { flex: none; width: var(--pw, 210px); max-width: none; }
+.layout.v-clara .tpills.al-l .tpill { align-items: flex-start; text-align: left; padding-left: 13px; }
+.layout.v-clara .tpills.al-r .tpill { align-items: flex-end; text-align: right; padding-right: 13px; }
+.layout.v-clara .tpills.al-l .tpill .badge { align-self: flex-start; }
+.layout.v-clara .tpills.al-r .tpill .badge { align-self: flex-end; }
+.layout.v-clara .vista { padding: 18px 22px 24px; }
+.layout.v-clara .tab-tit { font-size: 22px; font-weight: 700; letter-spacing: -.02em; color: #1d1d1f; }
+.layout.v-clara .tab-tit small { font-size: 14px; letter-spacing: 0; color: #6e6e73; }
+
+/* Pantallas de menos de 1600 px: la cabecera se aprieta para caber en una sola línea */
+@media (max-width: 1600px) {
+  .layout.v-clara > header.doc { gap: 8px 12px; padding: 24px 30px; }
+  .layout.v-clara header.doc .doc-l { gap: 10px; }
+  .layout.v-clara header.doc .logo-emp { height: 56px; max-width: 160px; }
+  .layout.v-clara header.doc img.logo-prog { height: 38px; width: 38px; }
+  .layout.v-clara header.doc b.logo-txt { font-size: 12px; padding-right: 10px; }
+  .layout.v-clara header.doc .doc-emp { font-size: 13.5px; }
+  .layout.v-clara header.doc h2 { flex-basis: 150px; font-size: 22px; }
+  .layout.v-clara header.doc h2 small { font-size: 12px; }
+  .layout.v-clara header.doc .doc-r { gap: 10px; }
+  .layout.v-clara header.doc img.logo-hg { height: 40px; max-width: 120px; }
+  .layout.v-clara .doc-sel { gap: 8px; }
+  .layout.v-clara .doc-sel .lbl { width: 176px; }
+  .layout.v-clara .doc-sel .two { grid-template-columns: 64px 124px; gap: 8px; }
+  .layout.v-clara .doc-sel select, .layout.v-clara .doc-sel .sel-btn, .layout.v-clara .doc-sel .sel-btn span { font-size: 12.5px; }
+  .layout.v-clara .doc-sel select, .layout.v-clara .doc-sel .sel-btn { padding: 6px 7px; }
+}
+@media (max-width: 900px) {
+  .layout.v-clara { grid-template-columns: minmax(0, 1fr); }
+  .layout.v-clara > header.doc, .layout.v-clara > .lat { position: static; height: auto; }
+  .layout.v-clara > .lat { margin-bottom: 14px; }
+}
+@media print { .layout.v-clara { padding: 0; } .layout.v-clara .vista { border: 0; box-shadow: none; border-radius: 0; padding: 0; } }
+
+/* Impuestos presentados (y tablas del mismo tipo): cada modelo va en su propio globo con borde azul */
+.layout.v-clara .prs-card { background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; margin: 18px 0 22px; }
+.layout.v-clara .prs-h { background: none; color: #1d1d1f; padding: 0 4px 8px; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+.layout.v-clara .prs-y { background: none; border: 0; padding: 6px 4px; color: #1d1d1f; }
+.layout.v-clara .prs-row { gap: 14px; padding: 2px; }
+.layout.v-clara .prs-row > table.tprs { border-collapse: separate; border-spacing: 0; border: 2px solid #0071e3; border-radius: 16px; overflow: hidden; background: #fff; box-shadow: none; margin-left: 0; color: #1d1d1f; }
+.layout.v-clara .tprs th, .layout.v-clara .tprs th.mh { background: #f5f5f7; color: #1d1d1f; border-left: 0; border-bottom: 0; }
+.layout.v-clara .tprs th.mh { background: #eaf3fe; color: #0b4a99; font-weight: 700; }
+.layout.v-clara .tprs th.ch small { color: #86868b; }
+.layout.v-clara .tprs td { border-bottom: 1px solid #f0f0f3; }
+.layout.v-clara .prs-row > table.tprs tbody tr:not(.ttot) td:first-child { background: var(--titulo-bg); color: var(--titulo-ink); }
+.layout.v-clara .tprs tr.ttot td { background: #f5f5f7; border-top: 1px solid #d2d2d7; border-bottom: 0; }
+
+/* Cuadro de mando por meses: cada columna (empresa, cada mes y anual) va en su propio globo con borde azul */
+.layout.v-clara table.cmg-t { border-collapse: separate; border-spacing: 8px 0; border: 0; border-radius: 0; background: none; overflow: visible; }
+.layout.v-clara table.cmg-t th { background: #eaf3fe !important; color: #0b4a99 !important; border: 2px solid #0071e3 !important; border-bottom: 0 !important; border-radius: 14px 14px 0 0; padding-top: .45rem; padding-bottom: .45rem; }
+.layout.v-clara table.cmg-t td { border: 0; border-left: 2px solid #0071e3; border-right: 2px solid #0071e3; border-top: 1px solid rgba(0, 0, 0, .07); }
+.layout.v-clara table.cmg-t tbody tr:last-child td { border-bottom: 2px solid #0071e3; border-radius: 0 0 14px 14px; }
+
+/* Cabecera de la página: globo en color crema */
+.layout.v-clara > header.doc::after { background: #fbf6ea; }
+
+/* Cuentas contables (extracto y resumen): cabecera de la cuenta, totales, movimientos y resumen, cada uno en su globo */
+.layout.v-clara .xc-cab { background: none; color: #1d1d1f; padding: 0; border-radius: 0; overflow: visible; margin: 0 0 12px; }
+.layout.v-clara .xc-glow { display: none; }
+.layout.v-clara .xc-top { background: #fbf6ea; border: 2px solid #0071e3; border-radius: 18px; padding: 14px 20px; } /* cabecera de cada cuenta contable en color crema (el mismo de la cabecera de la página) */
+/* sin la ruta («5. Cuentas contables › Extracto · cuenta»): la empresa queda arriba a la derecha, sobre el recuadro de revisión */
+.layout.v-clara .xc-ruta > .xc-p, .layout.v-clara .xc-ruta > .xc-s, .layout.v-clara .xc-ruta > .xc-pa { display: none; }
+.layout.v-clara .xc-top { position: relative; }
+.layout.v-clara .xc-ruta { position: absolute; top: 14px; right: 20px; margin: 0; }
+.layout.v-clara .xc-rev { margin-top: 34px; }
+.layout.v-clara .xc-p { background: #f2f2f7; border: 0; color: #1d1d1f; }
+.layout.v-clara .xc-pa { background: #0071e3; color: #fff; }
+.layout.v-clara .xc-emp { border: 1px solid #d2d2d7; color: #1d1d1f; }
+.layout.v-clara .xc-cta { background: #f2f2f7; border: 0; }
+.layout.v-clara .xc-pref { background: #0071e3; color: #fff; }
+.layout.v-clara .xc-p select, .layout.v-clara .xc-balin { background: #fff; color: #1d1d1f; border: 1px solid #d2d2d7; }
+.layout.v-clara .xc-sub, .layout.v-clara .xc-per { color: #6e6e73; opacity: 1; }
+.layout.v-clara .xc-sc, .layout.v-clara .xc-s { opacity: 1; color: #86868b; }
+.layout.v-clara .xc-rev { background: #f2f2f7; border: 0; }
+.layout.v-clara .xc-rev svg circle:first-of-type { stroke: #d2d2d7; }
+.layout.v-clara .xc-rev svg circle:last-of-type { stroke: #0071e3; }
+.layout.v-clara .xc-rev svg text { fill: #1d1d1f; }
+.layout.v-clara .xc-kg { gap: 12px; margin-top: 12px; }
+.layout.v-clara .xc-k { border: 2px solid #0071e3 !important; border-radius: 18px; box-shadow: none; padding: 8px 16px 10px; }
+.layout.v-clara .xc-k:has(.xc-est.ko) { border-color: #d70015 !important; background: #fff5f4; }
+.layout.v-clara .xc-kt { color: #6e6e73; }
+/* Globos de ancho ajustable (se arrastra su borde derecho; doble clic = ancho original): con un ancho puesto a mano dejan de repartirse el espacio */
+.layout.v-clara .xc-kg { display: flex; flex-wrap: wrap; }
+.layout.v-clara .xc-k { flex: 1 1 150px; min-width: 0; }
+.layout.v-clara .xc-k[style*="width"], .layout.v-clara .ctas .mov-wrap[style*="width"], .layout.v-clara .ctas .res-wrap[style*="width"] { flex: none; }
+.layout.v-clara .ctas .css-flex { flex-wrap: wrap; }
+.layout.v-clara .xc-top > .caja-rs, .layout.v-clara .xc-k > .caja-rs, .layout.v-clara .ctas .mov-wrap > .caja-rs, .layout.v-clara .ctas .res-wrap > .caja-rs { border-radius: 0 16px 16px 0; }
+.layout.v-clara .ctas .css-flex { gap: 12px; padding: 0; }
+.layout.v-clara .ctas .mov-wrap, .layout.v-clara .ctas .res-wrap { background: #fff; border: 2px solid #0071e3; border-radius: 18px; padding: 10px 10px 12px; }
+.layout.v-clara .ctas .css-4760-t { color: #1d1d1f; }
+.layout.v-clara .ctas th, .layout.v-clara .ctas .css-flex .tnom th.pp, .layout.v-clara .ctas .css-flex .tnom thead th:first-child { background: #eaf3fe !important; color: #0b4a99 !important; border-left: 0; }
+.layout.v-clara .ctas th.xdif { background: #dcebfd !important; }
+.layout.v-clara .ctas .tnom td { border-bottom: 1px solid #f0f0f3; }
+.layout.v-clara .ctas .tnom tr.cf-ok td { background: #eefaf1 !important; color: inherit; }
+.layout.v-clara .ctas .tnom tr.cf-ko td { background: #fff0ee !important; }
+.layout.v-clara .ctas .tnom tr.ttot td { background: #f5f5f7; }
+
+/* Liquidaciones Tributarias: cada modelo (cada fila) va en su propio globo con borde azul */
+.layout.v-clara table.lt-t { border-collapse: separate; border-spacing: 0 8px; border: 0; border-radius: 0; background: none; overflow: visible; }
+.layout.v-clara table.lt-t th { background: none !important; border: 0 !important; color: #6e6e73 !important; padding-bottom: 0; }
+.layout.v-clara table.lt-t td { border: 0; border-top: 2px solid #0071e3; border-bottom: 2px solid #0071e3; border-left: 1px solid rgba(0, 0, 0, .08); vertical-align: middle; }
+.layout.v-clara table.lt-t td:first-child { border-left: 2px solid #0071e3; border-radius: 14px 0 0 14px; padding-left: .8rem; }
+.layout.v-clara table.lt-t td:last-child { border-right: 2px solid #0071e3; border-radius: 0 14px 14px 0; }
+
+/* Impuestos locales: cada recibo (cada fila) va en su propio globo; borde azul si está pagado, rojo si está pendiente */
+.layout.v-clara table.il-t { border-collapse: separate; border-spacing: 0 8px; border: 0; border-radius: 0; background: none; overflow: visible; }
+.layout.v-clara table.il-t th { background: none !important; border: 0 !important; color: #6e6e73 !important; padding-bottom: 0; }
+.layout.v-clara table.il-t tr.il-ok td, .layout.v-clara table.il-t tr.il-ko td { border: 0; border-top: 2px solid #0071e3; border-bottom: 2px solid #0071e3; box-shadow: none !important; vertical-align: middle; }
+.layout.v-clara table.il-t tr.il-ok td { background: #eefaf1 !important; }
+.layout.v-clara table.il-t tr.il-ko td { background: #ffe9e7 !important; border-top-color: #d70015; border-bottom-color: #d70015; }
+.layout.v-clara table.il-t tr td:first-child { border-left: 2px solid #0071e3; border-radius: 14px 0 0 14px; padding-left: .8rem; }
+.layout.v-clara table.il-t tr td:last-child { border-right: 2px solid #0071e3; border-radius: 0 14px 14px 0; }
+.layout.v-clara table.il-t tr.il-ko td:first-child { border-left-color: #d70015; }
+.layout.v-clara table.il-t tr.il-ko td:last-child { border-right-color: #d70015; }

@@ -1,0 +1,732 @@
+// Capa de datos de ContaGestión: ofrece a la aplicación la misma interfaz que el cliente
+// de Supabase (db.from, db.storage, db.auth) pero guarda todo en Google Drive.
+//
+//   BASE DATOS SQLITE/
+//     comun.sqlite                 leyes y lista de avisos (comunes a las empresas)
+//     <empresa>/
+//       datos.sqlite               ficha, obligaciones, conciliaciones, registros, historial
+//       libro-<id>.sqlite          un fichero por libro grande (IVA, SII, extractos...)
+//       <documentos>
+//
+// Compartir la carpeta de una empresa da acceso a ella: editor = gestor, lector = consulta.
+// Las consultas se resuelven en memoria; los cambios se suben a Drive en segundo plano.
+(function (global) {
+  const API = 'https://www.googleapis.com/drive/v3/files';
+  const SUBIDA = 'https://www.googleapis.com/upload/drive/v3/files';
+  const ABOUT = 'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)';
+  const CARPETA = 'application/vnd.google-apps.folder';
+  const SQLITE = 'application/vnd.sqlite3';
+  const CAMPOS = 'id,name,headRevisionId,ownedByMe,capabilities(canEdit),parents,appProperties,modifiedTime';
+  const TABLAS = ['empresas', 'obligaciones', 'conciliaciones', 'registros', 'auditoria'];
+  const COMUNES = ['leyes', 'avisos_plazos'];
+  const HISTORIAL_MAX = 500;
+
+  const esPesado = t => /^(fact-|sii-)/.test(t || '') || ['may-mov', 'm592-mov', 'a22src', 'intra'].includes(t);
+  const copia = v => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+  const ahora = () => new Date().toISOString();
+  const comillas = s => "'" + String(s).replace(/['\\]/g, '\\$&') + "'";
+  const fallo = (mensaje, codigo) => Object.assign(new Error(mensaje), { code: codigo });
+  const centimos = n => Math.round((Number(n) || 0) * 100);
+
+  // ---------- Ficheros SQLite ----------
+  // Cada tabla se guarda como (id, fila en JSON).
+  function escribirSqlite(SQL, tablas) {
+    const db = new SQL.Database();
+    try {
+      db.run('BEGIN');
+      db.run('CREATE TABLE meta (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)');
+      db.run("INSERT INTO meta VALUES ('app', 'ContaGestion')");
+      for (const [nombre, filas] of Object.entries(tablas)) {
+        if (!/^[a-z_]+$/.test(nombre)) throw fallo('Tabla no válida.');
+        db.run(`CREATE TABLE "${nombre}" (id TEXT PRIMARY KEY, fila TEXT NOT NULL)`);
+        const s = db.prepare(`INSERT OR REPLACE INTO "${nombre}" VALUES (?, ?)`);
+        for (const f of filas) s.run([String(f.id), JSON.stringify(f)]);
+        s.free();
+      }
+      db.run('COMMIT');
+      return db.export();
+    } finally {
+      db.close();
+    }
+  }
+
+  function leerSqlite(SQL, bytes) {
+    const db = new SQL.Database(bytes);
+    try {
+      const consulta = sql => (db.exec(sql)[0] || { values: [] }).values;
+      if ((consulta("SELECT valor FROM meta WHERE clave = 'app'")[0] || [])[0] !== 'ContaGestion') throw fallo('No es una base de datos de ContaGestión.');
+      const tablas = {};
+      for (const [nombre] of consulta("SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'meta'")) {
+        if (!/^[a-z_]+$/.test(nombre)) continue;
+        tablas[nombre] = consulta(`SELECT fila FROM "${nombre}" ORDER BY rowid`).map(v => JSON.parse(v[0]));
+      }
+      return tablas;
+    } finally {
+      db.close();
+    }
+  }
+
+  // ---------- Nube ----------
+  // opciones: fetch, motor() -> sql.js, pedirToken() -> {token, caduca}, carpeta, avisar(estado), espera (ms)
+  function crearNube(opciones) {
+    const raizNombre = opciones.carpeta || 'BASE DATOS SQLITE';
+    const avisar = opciones.avisar || (() => {});
+    const espera = opciones.espera == null ? 700 : opciones.espera;
+
+    let acceso = null;         // { token, caduca } solo en memoria
+    let usuario = null;        // { id, email, nombre }
+    let SQL = null;
+    let empresas = new Map();  // id de empresa -> unidad
+    let comun = null;          // { fichero, revision, tablas, propia }
+    let comunes = [];          // ficheros comunes compartidos por otros (solo lectura)
+    let permisos = new Map();  // id de empresa -> lista de permisos (solo propias)
+    const oyentes = [];
+    const sucias = new Set();  // claves pendientes de subir
+    let temporizador = null, cola = Promise.resolve(), errorSubida = null, subiendo = 0;
+
+    // ----- Drive -----
+    const token = () => (acceso && Date.now() < acceso.caduca ? acceso.token : null);
+
+    async function pedir(url, o = {}) {
+      const t = token();
+      if (!t) throw fallo('La sesión de Google ha caducado.', 'sesion');
+      let r;
+      try {
+        r = await opciones.fetch(url, Object.assign({ cache: 'no-store' }, o, { headers: Object.assign({ Authorization: 'Bearer ' + t }, o.headers) }));
+      } catch (e) {
+        throw fallo('No hay conexión con Google Drive.', 'red');
+      }
+      if (r.status === 401) throw fallo('La sesión de Google ha caducado.', 'sesion');
+      if (r.status === 404) throw fallo('El fichero ya no está en Google Drive o no tiene acceso.', 'noexiste');
+      if (!r.ok) {
+        let detalle = '';
+        try { detalle = (await r.json()).error.message; } catch (e) { /* sin detalle */ }
+        throw fallo('Google Drive ha respondido con un error ' + r.status + '. ' + detalle, r.status === 403 ? 'permiso' : 'drive');
+      }
+      return r;
+    }
+    const JSONH = { 'Content-Type': 'application/json; charset=UTF-8' };
+    const ruta = id => `${API}/${encodeURIComponent(id)}`;
+    async function listar(q) {
+      const todos = [];
+      let pagina = '';
+      do {
+        const r = await (await pedir(`${API}?q=${encodeURIComponent(q)}&pageSize=500&spaces=drive&fields=${encodeURIComponent('nextPageToken,files(' + CAMPOS + ')')}${pagina ? '&pageToken=' + encodeURIComponent(pagina) : ''}`)).json();
+        todos.push(...r.files);
+        pagina = r.nextPageToken;
+      } while (pagina);
+      return todos;
+    }
+    const cambiar = (id, m) => pedir(`${ruta(id)}?fields=id`, { method: 'PATCH', headers: JSONH, body: JSON.stringify(m) });
+    const bajar = async id => new Uint8Array(await (await pedir(`${ruta(id)}?alt=media`)).arrayBuffer());
+    async function crearCarpeta(nombre, padre, propiedades) {
+      const m = { name: nombre, mimeType: CARPETA, writersCanShare: false };
+      if (padre) m.parents = [padre];
+      if (propiedades) m.appProperties = propiedades;
+      return (await (await pedir(`${API}?fields=id`, { method: 'POST', headers: JSONH, body: JSON.stringify(m) })).json()).id;
+    }
+    let raizId = null;
+    async function raiz() {
+      if (raizId) return raizId;
+      const f = (await listar(`name = ${comillas(raizNombre)} and mimeType = '${CARPETA}' and trashed = false and 'me' in owners`))[0];
+      raizId = f ? f.id : await crearCarpeta(raizNombre);
+      return raizId;
+    }
+    async function crearFichero(metadatos, contenido, tipo) {
+      const inicio = await pedir(`${SUBIDA}?uploadType=resumable&fields=${encodeURIComponent(CAMPOS)}`, {
+        method: 'POST', headers: Object.assign({ 'X-Upload-Content-Type': tipo }, JSONH), body: JSON.stringify(metadatos)
+      });
+      const destino = inicio.headers.get('Location');
+      if (!destino || !destino.startsWith('https://www.googleapis.com/')) throw fallo('Google Drive no ha aceptado la subida.', 'drive');
+      return (await pedir(destino, { method: 'PUT', headers: { 'Content-Type': tipo }, body: contenido })).json();
+    }
+    async function actualizarFichero(id, contenido, tipo) {
+      return (await pedir(`${SUBIDA}/${encodeURIComponent(id)}?uploadType=media&fields=headRevisionId`, {
+        method: 'PATCH', headers: { 'Content-Type': tipo }, body: contenido
+      })).json();
+    }
+    // Sube una base de datos sin pisar lo que haya guardado otro usuario.
+    async function subirBase(u, tablas, nombre, padre, marca) {
+      const bytes = new Blob([escribirSqlite(SQL, tablas)]);
+      if (!u.fichero) {
+        const m = { name: nombre, mimeType: SQLITE, parents: [padre] };
+        if (marca) m.appProperties = marca;
+        const f = await crearFichero(m, bytes, SQLITE);
+        u.fichero = f.id;
+        u.revision = f.headRevisionId;
+        return;
+      }
+      const actual = await (await pedir(`${ruta(u.fichero)}?fields=headRevisionId,trashed`)).json();
+      if (actual.trashed) throw fallo('El fichero está en la papelera de Google Drive.', 'noexiste');
+      if (actual.headRevisionId !== u.revision) throw fallo('Otro usuario o equipo ha guardado antes. Recargue la página para ver sus cambios.', 'conflicto');
+      u.revision = (await actualizarFichero(u.fichero, bytes, SQLITE)).headRevisionId;
+    }
+
+    // ----- Carga -----
+    function unidadVacia(idEmpresa) {
+      const tablas = {};
+      TABLAS.forEach(t => (tablas[t] = []));
+      tablas.archivos = [];
+      return { id: idEmpresa, carpeta: null, fichero: null, revision: null, propia: true, editable: true, tablas, libros: new Map() };
+    }
+
+    async function cargarTodo() {
+      SQL = SQL || await opciones.motor();
+      const nuevas = new Map();
+      const carpetas = await listar(`appProperties has { key='contagestion' and value='empresa2' } and mimeType = '${CARPETA}' and trashed = false`);
+      for (const c of carpetas) {
+        const ficheros = await listar(`${comillas(c.id)} in parents and trashed = false`);
+        const base = ficheros.find(f => f.name === 'datos.sqlite');
+        if (!base) continue;
+        const tablas = leerSqlite(SQL, await bajar(base.id));
+        const e = (tablas.empresas || [])[0];
+        if (!e) continue;
+        const u = unidadVacia(e.id);
+        Object.assign(u, { marcada: true, carpeta: c.id, fichero: base.id,revision: base.headRevisionId, propia: !!c.ownedByMe, editable: !!(base.capabilities && base.capabilities.canEdit) });
+        Object.assign(u.tablas, tablas);
+        // Los libros grandes se descargan solo cuando se consultan.
+        for (const r of u.tablas.registros) {
+          if (!r._libro) continue;
+          const f = ficheros.find(x => x.name === 'libro-' + r.id + '.sqlite');
+          u.libros.set(r.id, { fichero: f ? f.id : null, revision: f ? f.headRevisionId : null, datos: undefined });
+        }
+        nuevas.set(e.id, u);
+      }
+      empresas = nuevas;
+
+      comun = { fichero: null, revision: null, tablas: { leyes: [], avisos_plazos: [] } };
+      comunes = [];
+      for (const f of await listar("appProperties has { key='contagestion' and value='comun' } and trashed = false")) {
+        const tablas = leerSqlite(SQL, await bajar(f.id));
+        if (f.ownedByMe && !comun.fichero) Object.assign(comun, { fichero: f.id, revision: f.headRevisionId, tablas: Object.assign(comun.tablas, tablas) });
+        else if (!f.ownedByMe) comunes.push({ fichero: f.id, tablas });
+      }
+
+      permisos = new Map();
+      for (const u of empresas.values()) if (u.propia) permisos.set(u.id, await listarPermisos(u.carpeta));
+      sucias.clear();
+      errorSubida = null;
+    }
+
+    const listarPermisos = async carpeta => (await (await pedir(`${ruta(carpeta)}/permissions?pageSize=100&fields=permissions(id,type,role,emailAddress,displayName)`)).json()).permissions;
+
+    // ----- Guardado en segundo plano -----
+    const estado = () => avisar({ pendiente: sucias.size > 0 || subiendo > 0, error: errorSubida });
+
+    function marcar(clave) {
+      sucias.add(clave);
+      estado();
+      clearTimeout(temporizador);
+      temporizador = setTimeout(() => sincronizar(), espera);
+    }
+
+    function sincronizar() {
+      clearTimeout(temporizador);
+      cola = cola.then(async () => {
+        errorSubida = null;
+        // Los libros antes que la base que los cita.
+        for (const clave of [...sucias].sort().reverse()) {
+          const [tipo, idE, idR] = clave.split('|');
+          sucias.delete(clave);
+          subiendo++;
+          estado();
+          try {
+            if (tipo === 'a') await subirEmpresa(idE);
+            else if (tipo === 'b') await subirLibro(idE, idR);
+            else if (tipo === 'c') await subirComun();
+          } catch (e) {
+            sucias.add(clave);
+            errorSubida = e;
+          } finally {
+            subiendo--;
+          }
+          if (errorSubida) break;
+        }
+        estado();
+      });
+      return cola;
+    }
+
+    // Crea la carpeta de una empresa nueva y su base de datos.
+    // La carpeta se marca al final: la empresa solo aparece cuando su base está completa.
+    async function asegurarEmpresa(u) {
+      if (u.marcada) return;
+      const e = u.tablas.empresas[0];
+      if (!u.carpeta) u.carpeta = await crearCarpeta((e.nombre || 'Empresa') + (e.cif ? ' ' + e.cif : ''), await raiz());
+      if (!u.fichero) await subirBase(u, u.tablas, 'datos.sqlite', u.carpeta);
+      await cambiar(u.carpeta, { appProperties: { contagestion: 'empresa2' } });
+      permisos.set(u.id, await listarPermisos(u.carpeta));
+      u.marcada = true;
+    }
+    async function subirEmpresa(id) {
+      const u = empresas.get(id);
+      if (!u) return;
+      await asegurarEmpresa(u);
+      await subirBase(u, u.tablas, 'datos.sqlite', u.carpeta);
+    }
+    async function subirLibro(idE, idR) {
+      const u = empresas.get(idE);
+      const libro = u && u.libros.get(idR);
+      if (!libro || libro.datos === undefined) return;
+      await asegurarEmpresa(u);
+      await subirBase(libro, { libro: [{ id: idR, datos: libro.datos }] }, 'libro-' + idR + '.sqlite', u.carpeta);
+    }
+    async function subirComun() {
+      await subirBase(comun, comun.tablas, 'comun.sqlite', await raiz(), { contagestion: 'comun' });
+    }
+
+    async function cargarLibro(u, r) {
+      const libro = u.libros.get(r.id);
+      if (!libro) return {};
+      if (libro.datos === undefined) {
+        if (!libro.fichero) throw fallo('Falta el fichero de un libro (' + r.tipo + ') en Drive.', 'noexiste');
+        libro.datos = ((leerSqlite(SQL, await bajar(libro.fichero)).libro || [])[0] || { datos: {} }).datos;
+      }
+      return libro.datos;
+    }
+
+    // ----- Usuarios (a partir de los permisos de las carpetas propias) -----
+    function miRol() {
+      const lista = [...empresas.values()];
+      if (!lista.length || lista.some(u => u.propia)) return 'admin';
+      return lista.some(u => u.editable) ? 'gestor' : 'consulta';
+    }
+    function perfiles() {
+      const yo = { id: usuario.email, email: usuario.email, nombre: usuario.nombre, rol: miRol(), activo: true, created_at: '0' };
+      const otros = new Map();
+      for (const lista of permisos.values()) {
+        for (const p of lista) {
+          const correo = (p.emailAddress || '').toLowerCase();
+          if (p.type !== 'user' || p.role === 'owner' || !correo || correo === yo.id) continue;
+          const o = otros.get(correo) || { id: correo, email: correo, nombre: p.displayName || correo, rol: 'consulta', activo: true, created_at: '1' + correo };
+          if (p.role === 'writer') o.rol = 'gestor';
+          otros.set(correo, o);
+        }
+      }
+      return [yo, ...otros.values()];
+    }
+    function asignaciones() {
+      const filas = [];
+      for (const u of empresas.values()) {
+        if (!u.propia) { filas.push({ empresa_id: u.id, user_id: usuario.email }); continue; }
+        for (const p of permisos.get(u.id) || []) if (p.type === 'user' && p.role !== 'owner' && p.emailAddress) filas.push({ empresa_id: u.id, user_id: p.emailAddress.toLowerCase() });
+      }
+      return filas;
+    }
+    const permisoDe = (idEmpresa, correo) => (permisos.get(idEmpresa) || []).find(p => (p.emailAddress || '').toLowerCase() === correo);
+    const ROL_DRIVE = rol => (rol === 'consulta' ? 'reader' : 'writer');
+
+    async function ponerPermiso(u, correo, rol) {
+      const previo = permisoDe(u.id, correo);
+      if (previo && previo.role === 'owner') return;
+      const base = `${ruta(u.carpeta)}/permissions`;
+      if (previo) await pedir(`${base}/${encodeURIComponent(previo.id)}?fields=id`, { method: 'PATCH', headers: JSONH, body: JSON.stringify({ role: ROL_DRIVE(rol) }) });
+      else await pedir(`${base}?fields=id&emailMessage=${encodeURIComponent('Le han dado acceso a una empresa en ContaGestión: ' + (opciones.direccion || ''))}`,
+        { method: 'POST', headers: JSONH, body: JSON.stringify({ type: 'user', role: ROL_DRIVE(rol), emailAddress: correo }) });
+      permisos.set(u.id, await listarPermisos(u.carpeta));
+    }
+    async function quitarPermiso(u, correo) {
+      const p = permisoDe(u.id, correo);
+      if (!p || p.role === 'owner') return;
+      await pedir(`${ruta(u.carpeta)}/permissions/${encodeURIComponent(p.id)}`, { method: 'DELETE' });
+      permisos.set(u.id, await listarPermisos(u.carpeta));
+    }
+    // Las leyes cargadas son comunes: se comparte el fichero en lectura.
+    async function compartirComun(correo) {
+      if (!comun.fichero) await subirComun();
+      const base = `${ruta(comun.fichero)}/permissions`;
+      const lista = await listarPermisos(comun.fichero);
+      if (!lista.some(p => (p.emailAddress || '').toLowerCase() === correo)) {
+        await pedir(`${base}?fields=id&sendNotificationEmail=false`, { method: 'POST', headers: JSONH, body: JSON.stringify({ type: 'user', role: 'reader', emailAddress: correo }) });
+      }
+    }
+    const resultado = async fn => {
+      try { return { data: await fn(), error: null }; } catch (e) { return { data: null, error: { message: e.message, code: e.code } }; }
+    };
+    const usuarios = {
+      // Da acceso a las empresas indicadas y lo retira del resto de empresas propias.
+      asignar: (correo, ids, rol) => resultado(async () => {
+        correo = String(correo).trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) throw fallo('Indique un correo de Google válido.');
+        if (correo === usuario.email) throw fallo('No puede cambiar su propio acceso.');
+        await sincronizar();
+        const actual = rol || (perfiles().find(p => p.id === correo) || {}).rol || 'consulta';
+        for (const u of empresas.values()) {
+          if (!u.propia) continue;
+          if (ids.includes(u.id)) await ponerPermiso(u, correo, actual === 'admin' ? 'gestor' : actual);
+          else await quitarPermiso(u, correo);
+        }
+        if (ids.length) await compartirComun(correo);
+        return true;
+      })
+    };
+
+    async function cambiarPerfil(correo, cambios) {
+      if (correo === usuario.email) throw fallo('No puede cambiar su propio rol: es el propietario de sus empresas.');
+      for (const u of empresas.values()) {
+        if (!u.propia || !permisoDe(u.id, correo)) continue;
+        if (cambios.activo === false) await quitarPermiso(u, correo);
+        else if (cambios.rol) await ponerPermiso(u, correo, cambios.rol);
+      }
+    }
+
+    // ----- Consultas -----
+    function filasDe(tabla) {
+      if (tabla === 'profiles') return perfiles();
+      if (tabla === 'empresa_usuarios') return asignaciones();
+      if (COMUNES.includes(tabla)) {
+        const porId = new Map();
+        for (const c of [...comunes, comun]) for (const f of c.tablas[tabla] || []) {
+          const v = porId.get(String(f.id));
+          if (!v || String(f.updated_at || '') >= String(v.updated_at || '')) porId.set(String(f.id), f);
+        }
+        return [...porId.values()];
+      }
+      if (!TABLAS.includes(tabla)) throw fallo('relation "' + tabla + '" does not exist', '42P01');
+      const todas = [];
+      for (const u of empresas.values()) todas.push(...u.tablas[tabla]);
+      return todas;
+    }
+
+    const comoPatron = p => new RegExp('^' + String(p).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$', 's');
+
+    function escribible(idEmpresa) {
+      const u = empresas.get(idEmpresa);
+      if (!u) throw fallo('La empresa no existe o no tiene acceso.');
+      if (!u.editable) throw fallo('Solo tiene permiso de consulta en esta empresa.', '42501');
+      return u;
+    }
+
+    function anotar(u, tabla, operacion, antes, despues) {
+      if (tabla !== 'registros' && tabla !== 'empresas') return;
+      const f = despues || antes;
+      const tipo = tabla === 'empresas' ? 'empresa' : f.tipo;
+      const limpio = v => {
+        if (!v || esPesado(tipo)) return null;
+        const x = tabla === 'registros' ? v.datos : Object.assign({}, v, { datos: Object.assign({}, v.datos, { logo: undefined }) });
+        return JSON.stringify(x || null).length > 20000 ? null : copia(x);
+      };
+      const h = u.tablas.auditoria;
+      h.push({
+        id: Date.now().toString(36) + '-' + String(h.length).padStart(5, '0'), fecha: ahora(), usuario_id: usuario.email, usuario: usuario.nombre || usuario.email,
+        tabla, operacion, registro_id: f.id, empresa_id: u.id, tipo, ejercicio: f.ejercicio == null ? null : f.ejercicio,
+        antes: limpio(antes), despues: limpio(despues)
+      });
+      if (h.length > HISTORIAL_MAX) h.splice(0, h.length - HISTORIAL_MAX);
+    }
+
+    function completar(tabla, f) {
+      if (tabla === 'conciliaciones') f.diferencia = (centimos(f.saldo_contable) - centimos(f.importe_oficial)) / 100;
+      return f;
+    }
+    const DEFECTOS = {
+      empresas: () => ({ datos: {} }),
+      obligaciones: () => ({ estado: 'pendiente' }),
+      conciliaciones: () => ({ saldo_contable: 0, importe_oficial: 0, justificada: false }),
+      registros: () => ({ datos: {}, ejercicio: null }),
+      leyes: () => ({}), avisos_plazos: () => ({})
+    };
+
+    function insertar(tabla, nueva) {
+      const f = Object.assign(DEFECTOS[tabla] ? DEFECTOS[tabla]() : {}, copia(nueva));
+      if (f.id == null) f.id = global.crypto.randomUUID();
+      if (!f.created_at) f.created_at = ahora();
+      let u;
+      if (tabla === 'empresas') {
+        if (empresas.has(f.id)) throw fallo('duplicate key value violates unique constraint', '23505');
+        u = unidadVacia(f.id);
+        f.created_by = usuario.email;
+        empresas.set(f.id, u);
+      } else u = escribible(f.empresa_id);
+      if (u.tablas[tabla].some(x => x.id === f.id)) throw fallo('duplicate key value violates unique constraint', '23505');
+      completar(tabla, f);
+      if (tabla === 'registros') {
+        f.updated_at = ahora();
+        if (esPesado(f.tipo)) {
+          if (u.tablas.registros.some(x => x.tipo === f.tipo)) throw fallo('duplicate key value violates unique constraint "registros_libro_unico"', '23505');
+          u.libros.set(f.id, { fichero: null, revision: null, datos: f.datos });
+          delete f.datos;
+          f._libro = true;
+          marcar('b|' + u.id + '|' + f.id);
+        }
+      }
+      u.tablas[tabla].push(f);
+      anotar(u, tabla, 'INSERT', null, f);
+      marcar('a|' + u.id);
+      return f;
+    }
+
+    async function modificar(tabla, f, cambios) {
+      const u = escribible(tabla === 'empresas' ? f.id : f.empresa_id);
+      const nuevos = copia(cambios);
+      delete nuevos.id;
+      if (nuevos.empresa_id && nuevos.empresa_id !== f.empresa_id) throw fallo('No se puede mover un registro a otra empresa.');
+      const antes = copia(f);
+      if (f._libro && 'datos' in nuevos) {
+        const libro = u.libros.get(f.id);
+        libro.datos = nuevos.datos;
+        delete nuevos.datos;
+        marcar('b|' + u.id + '|' + f.id);
+      }
+      Object.assign(f, nuevos);
+      completar(tabla, f);
+      if (tabla === 'registros') f.updated_at = ahora();
+      if (JSON.stringify(antes) !== JSON.stringify(f)) anotar(u, tabla, 'UPDATE', antes, f);
+      marcar('a|' + u.id);
+      return f;
+    }
+
+    async function borrar(tabla, f) {
+      const u = escribible(tabla === 'empresas' ? f.id : f.empresa_id);
+      if (tabla === 'empresas') {
+        if (!u.propia) throw fallo('Solo el propietario puede eliminar la empresa.', '42501');
+        await sincronizar();
+        if (u.carpeta) await cambiar(u.carpeta, { trashed: true });
+        empresas.delete(u.id);
+        permisos.delete(u.id);
+        for (const c of [...sucias]) if (c.split('|')[1] === u.id) sucias.delete(c);
+        return;
+      }
+      const i = u.tablas[tabla].indexOf(f);
+      if (i < 0) return;
+      u.tablas[tabla].splice(i, 1);
+      if (f._libro) {
+        const libro = u.libros.get(f.id);
+        u.libros.delete(f.id);
+        sucias.delete('b|' + u.id + '|' + f.id);
+        await cola;
+        if (libro && libro.fichero) await cambiar(libro.fichero, { trashed: true }).catch(() => {});
+      }
+      anotar(u, tabla, 'DELETE', f, null);
+      marcar('a|' + u.id);
+    }
+
+    function consulta(tabla) {
+      const q = { op: 'select', filtros: [], orden: [], columnas: '*', devolver: false, rango: null, limite: null, una: null, valores: null };
+      const api = {
+        select(c) { if (q.op === 'select') q.columnas = c || '*'; else { q.devolver = true; q.columnas = c || '*'; } return api; },
+        insert(v) { q.op = 'insert'; q.valores = v; return api; },
+        update(v) { q.op = 'update'; q.valores = v; return api; },
+        upsert(v) { q.op = 'upsert'; q.valores = v; return api; },
+        delete() { q.op = 'delete'; return api; },
+        eq(c, v) { q.filtros.push([c, x => x != null && String(x) === String(v)]); return api; },
+        is(c, v) { q.filtros.push([c, x => (v === null ? x == null : x === v)]); return api; },
+        in(c, v) { const s = new Set(v.map(String)); q.filtros.push([c, x => s.has(String(x))]); return api; },
+        like(c, p) { const r = comoPatron(p); q.filtros.push([c, x => r.test(x || '')]); return api; },
+        not(c, op, v) {
+          if (op === 'like') { const r = comoPatron(v); q.filtros.push([c, x => !r.test(x || '')]); }
+          else if (op === 'in') { const s = new Set(String(v).replace(/^\(|\)$/g, '').split(',').map(t => t.replace(/^"|"$/g, ''))); q.filtros.push([c, x => !s.has(String(x))]); }
+          else if (op === 'is') q.filtros.push([c, x => (v === null ? x != null : x !== v)]);
+          else q.filtros.push([c, x => String(x) !== String(v)]);
+          return api;
+        },
+        order(c, o = {}) { q.orden.push([c, o.ascending !== false, o.nullsFirst]); return api; },
+        range(a, b) { q.rango = [a, b]; return api; },
+        limit(n) { q.limite = n; return api; },
+        single() { q.una = 'una'; return api; },
+        maybeSingle() { q.una = 'quizas'; return api; },
+        then(bien, mal) { return ejecutar(tabla, q).then(bien, mal); }
+      };
+      return api;
+    }
+
+    async function salida(tabla, q, filas) {
+      const columnas = q.columnas.split(',').map(s => s.trim()).filter(Boolean);
+      const todas = columnas.includes('*');
+      const lista = [];
+      for (const f of filas) {
+        const v = {};
+        if (todas) Object.assign(v, f);
+        else for (const c of columnas) {
+          // Sin updated_at las cachés del navegador de la aplicación quedan desactivadas.
+          if (c === 'updated_at' && tabla === 'registros') throw fallo('column registros.updated_at does not exist', '42703');
+          v[c] = f[c] === undefined ? null : f[c];
+        }
+        if (f._libro && (todas || columnas.includes('datos'))) v.datos = await cargarLibro(empresas.get(f.empresa_id), f);
+        delete v._libro;
+        lista.push(copia(v));
+      }
+      if (q.una) {
+        if (lista.length > 1 || (!lista.length && q.una === 'una')) throw fallo('JSON object requested, multiple (or no) rows returned', 'PGRST116');
+        return lista[0] || null;
+      }
+      return lista;
+    }
+
+    async function ejecutar(tabla, q) {
+      try {
+        if (!usuario) throw fallo('No hay sesión.', 'sesion');
+        const coincide = f => q.filtros.every(([c, fn]) => fn(f[c]));
+        if (q.op === 'select') {
+          let filas = filasDe(tabla).filter(coincide);
+          for (const [c, asc, nulosPrimero] of q.orden.slice().reverse()) {
+            const primero = nulosPrimero === undefined ? !asc : nulosPrimero;
+            filas = filas.slice().sort((a, b) => {
+              const x = a[c], y = b[c];
+              if (x == null || y == null) return x == null && y == null ? 0 : (x == null) === primero ? -1 : 1;
+              const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x) < String(y) ? -1 : String(x) > String(y) ? 1 : 0;
+              return asc ? r : -r;
+            });
+          }
+          if (q.rango) filas = filas.slice(q.rango[0], q.rango[1] + 1);
+          if (q.limite != null) filas = filas.slice(0, q.limite);
+          return { data: await salida(tabla, q, filas), error: null };
+        }
+        let afectadas = [];
+        if (tabla === 'empresa_usuarios') throw fallo('El acceso se gestiona desde Usuarios.');
+        if (tabla === 'profiles') {
+          if (q.op !== 'update') throw fallo('Operación no admitida.');
+          for (const p of perfiles().filter(coincide)) await cambiarPerfil(p.id, q.valores);
+        } else if (tabla === 'auditoria') throw fallo('El historial no se puede modificar.', '42501');
+        else if (COMUNES.includes(tabla)) {
+          if (miRol() === 'consulta') throw fallo('Solo tiene permiso de consulta.', '42501');
+          const t = comun.tablas[tabla] || (comun.tablas[tabla] = []);
+          if (q.op === 'delete') comun.tablas[tabla] = t.filter(f => !coincide(f));
+          else if (q.op === 'update') t.filter(coincide).forEach(f => { Object.assign(f, copia(q.valores)); afectadas.push(f); });
+          else for (const v of [].concat(q.valores)) {
+            const i = t.findIndex(f => String(f.id) === String(v.id));
+            if (i >= 0 && q.op === 'insert') throw fallo('duplicate key value violates unique constraint', '23505');
+            const f = Object.assign({}, i >= 0 ? t[i] : {}, copia(v));
+            if (!f.updated_at) f.updated_at = ahora();
+            if (i >= 0) t[i] = f; else t.push(f);
+            afectadas.push(f);
+          }
+          marcar('c');
+        } else if (q.op === 'insert') {
+          for (const v of [].concat(q.valores)) afectadas.push(insertar(tabla, v));
+        } else if (q.op === 'upsert') {
+          for (const v of [].concat(q.valores)) {
+            const f = v.id != null && filasDe(tabla).find(x => x.id === v.id);
+            afectadas.push(f ? await modificar(tabla, f, v) : insertar(tabla, v));
+          }
+        } else {
+          if (!q.filtros.length) throw fallo('Falta el filtro de la operación.');
+          for (const f of filasDe(tabla).filter(coincide)) {
+            if (q.op === 'update') afectadas.push(await modificar(tabla, f, q.valores));
+            else await borrar(tabla, f);
+          }
+        }
+        return { data: q.devolver ? await salida(tabla, q, afectadas) : null, error: null };
+      } catch (e) {
+        return { data: null, error: { message: e.message, code: e.code } };
+      }
+    }
+
+    // ----- Documentos -----
+    function unidadDeRuta(path) {
+      const u = empresas.get(String(path).split('/')[0]);
+      if (!u) throw fallo('La empresa del documento no existe o no tiene acceso.');
+      return u;
+    }
+    const archivo = path => unidadDeRuta(path).tablas.archivos.find(a => a.id === path);
+    async function bajarArchivo(path) {
+      const a = archivo(path);
+      if (!a) throw fallo('Object not found', '404');
+      const meta = await (await pedir(`${ruta(a.drive)}?fields=parents`)).json();
+      if (!(meta.parents || []).includes(unidadDeRuta(path).carpeta)) throw fallo('El fichero ya no está en la carpeta de la empresa.');
+      return new Blob([await (await pedir(`${ruta(a.drive)}?alt=media`)).arrayBuffer()], { type: a.tipo });
+    }
+    const almacen = {
+      upload: (path, fichero, o = {}) => resultado(async () => {
+        const u = unidadDeRuta(path);
+        escribible(u.id);
+        await sincronizar();
+        if (!u.fichero) await asegurarEmpresa(u);
+        const tipo = fichero.type || o.contentType || 'application/octet-stream';
+        const previo = archivo(path);
+        if (previo && !o.upsert) throw fallo('The resource already exists', '409');
+        if (previo) {
+          await actualizarFichero(previo.drive, fichero, tipo);
+          previo.tipo = tipo;
+        } else {
+          const nombre = String(path).split('/').slice(1).join(' · ');
+          const f = await crearFichero({ name: nombre, parents: [u.carpeta] }, fichero, tipo);
+          u.tablas.archivos.push({ id: path, drive: f.id, tipo });
+        }
+        marcar('a|' + u.id);
+        return { path };
+      }),
+      download: path => resultado(() => bajarArchivo(path)),
+      createSignedUrl: path => resultado(async () => ({ signedUrl: URL.createObjectURL(await bajarArchivo(path)) })),
+      remove: paths => resultado(async () => {
+        for (const path of paths) {
+          const u = unidadDeRuta(path);
+          escribible(u.id);
+          const a = archivo(path);
+          if (!a) continue;
+          // Solo el propietario puede enviar un fichero a la papelera; si no, se quita de la lista.
+          await cambiar(a.drive, { trashed: true }).catch(e => { if (!['permiso', 'noexiste'].includes(e.code)) throw e; });
+          u.tablas.archivos.splice(u.tablas.archivos.indexOf(a), 1);
+          marcar('a|' + u.id);
+        }
+        return paths;
+      })
+    };
+
+    // ----- Sesión -----
+    const sesion = () => (usuario ? { user: { id: usuario.email, email: usuario.email } } : null);
+    const emitir = ev => oyentes.forEach(f => f(ev, sesion()));
+    const auth = {
+      async getSession() { return { data: { session: sesion() }, error: null }; },
+      onAuthStateChange(f) { oyentes.push(f); return { data: { subscription: { unsubscribe() {} } } }; },
+      signInWithGoogle: () => resultado(async () => {
+        acceso = await opciones.pedirToken();
+        if (usuario) { estado(); if (sucias.size) await sincronizar(); return true; }
+        const yo = (await (await pedir(ABOUT)).json()).user;
+        usuario = { id: yo.emailAddress.toLowerCase(), email: yo.emailAddress.toLowerCase(), nombre: yo.displayName || yo.emailAddress };
+        try { await cargarTodo(); } catch (e) { usuario = null; throw e; }
+        emitir('SIGNED_IN');
+        return true;
+      }),
+      async signInWithPassword() { return { error: { message: 'Use el acceso con Google.' } }; },
+      async signUp() { return { data: {}, error: { message: 'Use el acceso con Google.' } }; },
+      async signOut() {
+        await sincronizar();
+        if (sucias.size) return { error: { message: 'Hay cambios sin guardar.' } };
+        usuario = null; acceso = null; empresas = new Map(); permisos = new Map();
+        emitir('SIGNED_OUT');
+        return { error: null };
+      }
+    };
+
+    // ----- Importar una copia de seguridad de la aplicación anterior -----
+    // tablas: { empresas, obligaciones, conciliaciones, registros }; archivos: [{ path, blob }]
+    async function importar(tablas, archivos = [], progreso = () => {}) {
+      const hechas = { empresas: 0, obligaciones: 0, conciliaciones: 0, registros: 0, archivos: 0 }, avisos = [];
+      for (const tabla of ['empresas', 'obligaciones', 'conciliaciones', 'registros']) {
+        const filas = tablas[tabla] || [];
+        const ya = new Set(filasDe(tabla).map(f => String(f.id)));
+        for (let i = 0; i < filas.length; i++) {
+          if (ya.has(String(filas[i].id))) continue;
+          progreso(`${tabla}: ${i + 1} de ${filas.length}`);
+          try { insertar(tabla, filas[i]); hechas[tabla]++; } catch (e) { avisos.push(`${tabla} ${filas[i].id}: ${e.message}`); }
+        }
+      }
+      progreso('Guardando en Drive…');
+      await sincronizar();
+      if (errorSubida) throw errorSubida;
+      for (let i = 0; i < archivos.length; i++) {
+        progreso(`Documentos: ${i + 1} de ${archivos.length}`);
+        if (empresas.has(archivos[i].path.split('/')[0]) && archivo(archivos[i].path)) continue;
+        const r = await almacen.upload(archivos[i].path, await archivos[i].blob());
+        if (r.error) { if (r.error.code === 'sesion') throw fallo(r.error.message, 'sesion'); avisos.push(archivos[i].path + ': ' + r.error.message); } else hechas.archivos++;
+      }
+      await sincronizar();
+      if (errorSubida) throw errorSubida;
+      return { hechas, avisos };
+    }
+
+    return {
+      from: consulta,
+      storage: { from: () => almacen },
+      auth,
+      usuarios,
+      importar,
+      sincronizar,
+      pendiente: () => sucias.size > 0 || subiendo > 0
+    };
+  }
+
+  if (typeof module !== 'undefined') module.exports = { crearNube, escribirSqlite, leerSqlite };
+  else global.Nube = { crearNube };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

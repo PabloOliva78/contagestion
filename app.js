@@ -1,899 +1,1239 @@
-// Pantallas de ContaGestión. Cada empresa se guarda en un fichero SQLite de Google Drive.
-(function () {
-  const C = window.Core;
-  const CLAVE_ANTIGUA = 'contagestion.v1'; // datos de la primera versión, en el navegador
-  const PERMISO = 'https://www.googleapis.com/auth/drive';
-  const PESTANAS = [
-    ['asiento', 'Nuevo asiento'], ['diario', 'Diario'], ['mayor', 'Mayor'], ['sumas', 'Sumas y saldos'],
-    ['balance', 'Balance'], ['pyg', 'Pérdidas y ganancias'], ['plan', 'Plan de cuentas'], ['documentos', 'Documentos'], ['usuarios', 'Usuarios'], ['ajustes', 'Empresas y copias']
-  ];
-  const ROLES = { admin: 'Administrador', gestor: 'Gestor', consulta: 'Consulta' };
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=600';
+import { crearModulos } from './modulos.js?v=575';
+import { limpiarCache as limpiarLibros } from './cachelibros.js?v=1';
+import { cargarRegistros, limpiarCacheRegistros } from './cacheregistros.js?v=1';
+const limpiarCache = () => { limpiarLibros(); limpiarCacheRegistros(); };
+import { activarRedimension, activarCajas, activarAlineacion, activarImprimir } from './tablas.js?v=14';
+import { crearHistorial } from './historial.js?v=1';
+import { crearCopia } from './copia.js?v=1';
+import { crearTareas } from './tareas.js?v=1';
+import { crearExplicaciones } from './explicaciones.js?v=2';
+import { crearReglas } from './reglas.js?v=1';
+import { activarSubrayadoManual } from './subrayadoman.js?v=5';
+import { activarExportar, activarAvisoSesion } from './herramientas.js?v=6';
 
-  const $ = s => document.querySelector(s);
-  const vista = $('#vista');
-  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const eur = c => C.formato(c);
-  const eurONada = c => (c ? C.formato(c) : '');
-  const hoy = () => {
-    const d = new Date();
-    return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+// La sesión vive solo en la pestaña (sessionStorage): al abrir una nueva sesión del navegador vuelve a pedir usuario y contraseña
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storage: window.sessionStorage, persistSession: true, autoRefreshToken: true } });
+// ...y se cierra tras 10 minutos sin tocar nada
+const INACTIVIDAD_MS = 10 * 60 * 1000;
+let ultimaActividad = Date.now();
+['click', 'keydown', 'mousemove', 'scroll', 'touchstart'].forEach((ev) => window.addEventListener?.(ev, () => { ultimaActividad = Date.now(); }, { passive: true }));
+setInterval?.(async () => {
+  if (Date.now() - ultimaActividad < INACTIVIDAD_MS) return;
+  ultimaActividad = Date.now();
+  const { data } = await db.auth.getSession();
+  if (data?.session) await db.auth.signOut();
+}, 30000)?.unref?.();
+const root = document.getElementById('app');
+
+const AREAS = { fiscal: 'Fiscal', contable: 'Contable', laboral: 'Laboral', mercantil: 'Registro Mercantil' };
+const ESTADOS = { pendiente: 'Pendiente', en_curso: 'En curso', presentado: 'Presentado' };
+const ROLES = { admin: 'Administrador', gestor: 'Gestor', consulta: 'Consulta' };
+
+const S = {
+  perfil: null, empresas: [], obligaciones: [], conciliaciones: [], registros: [], usuarios: [], asign: [],
+  tab: 'ini', filtro: { area: '', estado: '' },
+  ejercicio: new Date().getFullYear(), periodo: '', // periodo '' = todo el ejercicio
+  sel: '', menu: false, grp: -1, cargando: false, // empresa elegida ('' = todas) y grupo de pestañas abierto
+};
+let uidActual = null;
+S.zooms = (() => { try { return JSON.parse(localStorage.getItem('zoom-pestanas') || '{}') || {}; } catch { return {}; } })(); // tamaño de cada pestaña y de sus tablas
+// «Ajustar a pantalla» por pestaña: 'ancho' (que quepa en ancho) o 'pantalla' (en ancho y alto, sin barras); se recalcula al abrir la pestaña, al cargar datos y al cambiar el tamaño de la ventana
+S.ajustes = (() => { try { return JSON.parse(localStorage.getItem('zoom-ajuste') || '{}') || {}; } catch { return {}; } })();
+S.zAuto = {}; // último zoom calculado para cada pestaña con ajuste (para que no parpadee al redibujar)
+const zoomDe = () => (S.ajustes[S.tab] && S.zAuto[S.tab] ? S.zAuto[S.tab] : Math.min(2, Math.max(0.5, Number(S.zooms[S.tab]) || 1)));
+// ancho y tamaño del texto de los formularios de los modelos (111, 115, 303, 349, 583…), de cada pestaña
+S.formas = (() => { try { return JSON.parse(localStorage.getItem('forma-modelos') || '{}') || {}; } catch { return {}; } })();
+const formaDe = () => {
+  const f = S.formas[S.tab] ?? {}, c = (k) => (Number(f[k]) > 0 ? Math.round(Number(f[k])) : undefined); // c1, c2, c3: ancho de las columnas de casillas (arrastrando el borde con el ratón)
+  return { w: Math.min(2600, Math.max(500, Number(f.w) || 1200)), t: Math.min(2, Math.max(0.6, Number(f.t) || 1)), c1: c('c1'), c2: c('c2'), c3: c('c3') };
+};
+const formaVars = () => { const f = formaDe(); return `--f-w:${f.w}px;--f-t:${f.t}${[1, 2, 3].map((n) => (f[`c${n}`] ? `;--fc${n}:${f[`c${n}`]}px` : '')).join('')}`; };
+activarRedimension(root, () => S.tab);
+activarExportar(); activarAvisoSesion(INACTIVIDAD_MS); // herramientas del armazón: exportar la pestaña abierta y aviso de sesión a punto de caducar
+activarAlineacion(root); activarImprimir(root); activarCajas(root, () => S.tab); // ancho de los cuadros blancos de cada apartado, arrastrando su borde derecho // columnas de todas las tablas redimensionables con el ratón
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
+  (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const puedeEditar = () => ['admin', 'gestor'].includes(S.perfil?.rol);
+const esAdmin = () => S.perfil?.rol === 'admin';
+const hoy = () => new Date().toISOString().slice(0, 10);
+const fmt = (d) => (d ? d.split('-').reverse().join('/') : '');
+const empNombre = (id) => S.empresas.find((e) => e.id === id)?.nombre ?? '—';
+// Logos en logos/<CIF>.jpg; si no existe el archivo, la imagen se oculta.
+const logoHtml = (e, cls = 'logo') => (e?.datos?.logo
+  ? `<img class="${cls}" src="${esc(e.datos.logo)}" alt="">` : e?.cif
+    ? `<img class="${cls}" src="logos/${esc(e.cif)}.jpg?v=6" alt="" onerror="this.style.visibility='hidden'">` : `<span class="${cls}"></span>`);
+
+// Orden y nombre con que se muestran las empresas en el desplegable (se reconocen por el nombre guardado)
+const ORDEN_EMP = [['HEROGRA FERTILIZANTES S.A.', /herogra\s+fertiliz/i], ['HEROGRA ESPECIALES', /herogra\s+especiales/i], ['HISPALENSE DE LIQUIDOS S.L', /hispalense/i],
+  ['MAXLOGTRANS S.L.', /maxlogtrans/i], ['LYS DEL SUR S.L.', /lys\s*del\s*sur|lysur/i], ['GESUFER S.L.', /gesufer|gesti[oó]n unificada/i], ['FERTINOVA S.L.', /fertinova/i],
+  ['PRODUFER S.L.', /produfer/i], ['FERTICRONOS S.L.', /ferticronos/i], ['TECNOPLUS SOLUBLES S.L.', /tecnoplus/i], ['BISAR AGROINNOVATION S.L.', /bisar/i],
+  ['MOTRILEÑA DE LIQUIDOS S.L.', /motrile/i], ['FARM CHEMICALS FGA S.L.', /farm\s*chemicals/i], ['PASEO DE CENES S.L.', /paseo|cenes/i]];
+// si el nombre guardado no encaja con el patrón, se reconoce por la sigla (mismo orden que ORDEN_EMP)
+const ORDEN_SIG = ['HER', 'ESP', 'HIS', 'MAX', 'LYS', 'GRU', 'FER', 'PDF', 'FTC', 'TCP', 'BSR', 'MOT', 'FCH', 'PAS'];
+const idxEmp = (e) => { const i = ORDEN_EMP.findIndex(([, re]) => re.test(e?.nombre ?? '')); return i >= 0 ? i : ORDEN_SIG.indexOf(String(e?.siglas ?? '').toUpperCase()); };
+const etiquetaEmp = (e) => { const i = idxEmp(e); return i < 0 ? e.nombre : `${i + 1}.- ${ORDEN_EMP[i][0]}`; };
+const nombreEmp = (e) => { const i = idxEmp(e); return i < 0 ? (e?.nombre ?? '') : ORDEN_EMP[i][0]; }; // nombre de la empresa tal como se ve en la aplicación (sin el número)
+
+function empresaSelector() {
+  const e = S.empresas.find((x) => x.id === S.sel);
+  const lista = [...S.empresas].sort((a, b) => (idxEmp(a) < 0 ? 99 : idxEmp(a)) - (idxEmp(b) < 0 ? 99 : idxEmp(b)));
+  const item = (x) => `<button class="sel-op${x?.id === S.sel || (!x && !S.sel) ? ' on' : ''}" data-sel="${x ? x.id : ''}"><span><b>${esc(x ? etiquetaEmp(x) : 'Todas las empresas')}</b></span></button>`;
+  return `<div class="sel"><button class="sel-btn" data-act="menu"><span>${esc(e ? etiquetaEmp(e) : 'Todas las empresas')}</span> ▾</button>
+    ${S.menu ? `<div class="sel-menu">${item(null)}${lista.map(item).join('')}</div>` : ''}</div>`;
+}
+
+const opts = (obj, sel) => Object.entries(obj)
+  .map(([k, v]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
+
+// ---------- Datos ----------
+// La base devuelve como mucho 1.000 filas por consulta: los registros se piden por tandas (ordenados por id) hasta traerlos todos; si no, lo último que se guarda puede no aparecer
+const baseRegistros = (cols) => db.from('registros').select(cols).not('tipo', 'in', '(fact-E,fact-R,fact-prov,fact-cli,fact-tprov,sii-E,sii-R,may-mov,m592-mov,a22src,intra)').not('tipo', 'like', 'sii-raw-%');
+// Incremental: solo se bajan los registros nuevos o modificados (cacheregistros.js); si la caché falla se cargan todos como antes
+const pedirRegistros = () => cargarRegistros(uidActual, baseRegistros, pedirRegistrosTodos);
+async function pedirRegistrosTodos() {
+  const out = [];
+  for (let d = 0; ; d += 1000) {
+    const { data, error } = await db.from('registros').select('id,empresa_id,tipo,ejercicio,datos').not('tipo', 'in', '(fact-E,fact-R,fact-prov,fact-cli,fact-tprov,sii-E,sii-R,may-mov,m592-mov,a22src,intra)')
+      .not('tipo', 'like', 'sii-raw-%').order('id').range(d, d + 999);
+    if (error || !data) { if (error) console.warn('registros:', error.message); break; }
+    out.push(...data);
+    if (data.length < 1000) break;
+  }
+  return out;
+}
+
+async function cargar() {
+  const [e, o, c, r] = await Promise.all([
+    db.from('empresas').select('*').order('nombre'),
+    db.from('obligaciones').select('*').order('vencimiento', { nullsFirst: false }),
+    db.from('conciliaciones').select('*'),
+    // las facturas (libros de IVA y SII) pesan mucho: se piden aparte, solo al abrir su pestaña
+    pedirRegistros(),
+  ]);
+  S.empresas = e.data ?? [];
+  S.obligaciones = o.data ?? [];
+  S.conciliaciones = c.data ?? [];
+  S.registros = r;
+  if (!S.empresas.some((x) => x.id === S.sel)) S.sel = '';
+  if (esAdmin()) {
+    const [u, a] = await Promise.all([
+      db.from('profiles').select('*').order('created_at'),
+      db.from('empresa_usuarios').select('*'),
+    ]);
+    S.usuarios = u.data ?? [];
+    S.asign = a.data ?? [];
+  }
+}
+
+async function run(promesa) {
+  const { error } = await promesa;
+  if (error) { alert(error.message); return false; }
+  await cargar();
+  render();
+  return true;
+}
+
+// ---------- Arranque / sesión ----------
+async function boot() {
+  const { data: { session } } = await db.auth.getSession();
+  uidActual = session?.user?.id ?? null;
+  if (!session) { S.perfil = null; return renderLogin(); }
+  const { data: perfil, error } = await db.from('profiles').select('*').eq('id', uidActual).maybeSingle();
+  if (error || !perfil) return renderLogin('No se pudo cargar el perfil.');
+  S.perfil = perfil;
+  if (!perfil.activo) return renderPendiente();
+  S.cargando = true; render(); // se enseña ya la pantalla y los datos llegan después
+  await cargar();
+  if (!S.sel) S.sel = S.empresas.find((e) => /herogra\s+fertiliz/i.test(e.nombre ?? ''))?.id ?? ''; // al arrancar, siempre Herogra Fertilizantes
+  S.cargando = false; render();
+  M.d365Recoger(false); // si la carpeta de D365 ya tiene permiso, se cargan los libros nuevos solos
+}
+
+db.auth.onAuthStateChange((ev, session) => {
+  const uid = session?.user?.id ?? null;
+  if (ev === 'SIGNED_IN' && uid) { try { const u = localStorage.getItem('cg-cache-uid'); if (u && u !== uid) limpiarCache(); localStorage.setItem('cg-cache-uid', uid); } catch { /* sin almacenamiento */ } } // otro usuario: se borra lo guardado del anterior
+  if (ev === 'SIGNED_OUT' || (ev === 'SIGNED_IN' && uid !== uidActual)) { M.limpiarAvisoD365?.(true); setTimeout(boot, 0); } // sesión nueva: sin avisos de la anterior
+});
+
+// ---------- Pantallas ----------
+// Se entra con la cuenta de Google: los datos se leen de su Drive y de lo que otros hayan compartido.
+function renderLogin(msg = '') {
+  root.innerHTML = `<main class="login"><div class="card">
+    <img class="login-logo" src="logos/po-asesoria.svg?v=1" alt="Asesoría PO">
+    <h1>Gestión fiscal, contable y laboral</h1>
+    <p class="hint">Los datos se guardan en la carpeta «BASE DATOS SQLITE» de Google Drive. Google pedirá permiso para ver y modificar sus ficheros: es necesario para abrir las empresas compartidas.</p>
+    <p class="err" id="msg">${esc(msg)}</p>
+    <button class="primary" id="entrar">Iniciar sesión con Google</button>
+  </div></main>`;
+  const b = root.querySelector('#entrar'), m = root.querySelector('#msg');
+  b.onclick = async () => {
+    b.disabled = true; m.textContent = ''; b.textContent = 'Abriendo los datos de Drive…';
+    const { error } = await db.auth.signInWithGoogle();
+    if (error) { m.textContent = error.message; b.disabled = false; b.textContent = 'Iniciar sesión con Google'; }
   };
-  const fechaEs = f => f.split('-').reverse().join('/');
+}
+function renderPendiente() {
+  root.innerHTML = `<main class="login"><div class="card"><h1>Cuenta pendiente de activación</h1>
+    <p>Su cuenta (${esc(S.perfil.email)}) existe, pero un administrador debe activarla y asignarle empresas.</p>
+    <button id="out">Salir</button></div></main>`;
+  root.querySelector('#out').onclick = () => { limpiarCache(); try { localStorage.removeItem('cg-cache-uid'); } catch { /* sin almacenamiento */ } db.auth.signOut(); };
+}
 
-  // ---------- Datos y sincronización con Google Drive ----------
-  // Cada empresa tiene su propia base de datos en Drive. refs: id de empresa -> carpeta, fichero,
-  // revisión, rol del usuario y última versión guardada.
-  const vacios = () => ({ app: 'ContaGestion', version: 1, empresas: [] });
-  let datos = vacios();
-  const refs = new Map();
-  let ilegibles = [];      // empresas que no se han podido abrir
-  const estado = { empresa: null, ejercicio: new Date().getFullYear(), pestana: 'asiento', cuentaMayor: '', borrador: null };
+// Pestañas agrupadas como en la aplicación de impuestos: id → [título, subtítulo, vista, soloAdmin]
+const GRUPOS = [
+  // [título, pestañas, logo, subtítulo del panel]
+  ['1.- INFORMACIÓN TRIBUTARIA', ['cmg', 'it', 'r111', 'r115', 'r123', 'pres', 'liq', 'venc', 'calf', 'avisopl', 'iloc', 'dua', 'chkf', 'umbr','otros'],
+    'aeat', 'Modelos presentados, liquidaciones, pagos y calendario.'],
+  ['2.- INFORMACIÓN REGISTRO MERCANTIL', ['dreg', 'trl', 'acc', 'rmca', 'rmesc', 'rmactas', 'rmsocios', 'rmlibros', 'rmobl'],
+    'rm', 'Datos registrales, titularidad, cuentas depositadas, actas, socios y libros.'],
+  ['3.- INFORMACIÓN EMPRESA', ['asi', 'rev', 'chk', 'opemp', 'ficha'], 'emp', 'Entrada de apuntes, archivos cargados, checking de lo declarado y opciones de las empresas.'],
+  ['4.- MODELOS TRIBUTARIOS', ['mod111', 'mod115', 'mod123', 'mod200', 'mod202', 'mod303', 'mod349', 'mod347', 'mod583', 'mod592', 'moda22', 'mod180', 'mod190', 'mod193', 'mod232', 'mod390', 'mod390c','modintra'],
+    'aeat', 'Retenciones, IVA, sociedades, Intrastat y el resto de modelos.'],
+  ['5.- CUENTAS CONTABLES', ['c4650','c4700', 'c4709', 'c473001', 'c473002', 'c473003', 'c473004', 'c4730', 'c4745', 'c4750', 'c475010', 'c47511', 'c47512', 'c47513', 'c47514', 'c4752', 'c4760', 'c6400', 'c6420', 'c6310'], 'pgc', 'Extracto y resumen por periodo de cada cuenta: 465, 47x, 631, 640 y 642.'],
+  ['6.- SII – SUMINISTRO INMEDIATO INFORMACIÓN', ['siie', 'siir', 'concsiie', 'concsiir', 'fe', 'fr', 'siiplazo'], 'sii', 'Facturas emitidas y recibidas frente al SII de la AEAT.'],
+  ['7.- ESTADOS FINANCIEROS', ['ca', 'bss', 'bsit', 'pyg', 'tef'], 'ef', 'Cuentas anuales, balance de sumas y saldos, balance de situación, pérdidas y ganancias y tipo efectivo.'],
+  ['8.- CONCILIACIONES FISCALES', ['au111', 'au115', 'au123', 'au303', 'ivadif', 'c349i', 'c202', 'c200', 'c592', 'c583', 'c232', 'cruce', 'c631', 'cva', 'conc', 'adif', 'cis', 'concall', 'explic'], 'conc', 'Conciliaciones de los modelos y de las cuentas con los impuestos, retenciones y cálculo del Impuesto sobre Sociedades.'],
+  ['9.- INFORMACIÓN SEGURIDAD SOCIAL', ['nom', 'nommes', 'cssoc', 'cnom', 'ssobl'], 'tgss', 'Nóminas, Seguridad Social y obligaciones laborales.'],
+  ['10.- EXENCIONES Y LEYES', ['leyiva', 'leyrfac', 'leyexen', 'leyrev', 'leyfac', 'leyask'], 'ley', 'Ley 37/1992 del IVA y Reglamento de facturación: lo más importante, exenciones, revisión de las facturas emitidas y recibidas y consulta.'],
+  ['11.- ADMINISTRACIÓN', ['vistas', 'usuarios', 'envio', 'hist', 'copia', 'tareas', 'certret', 'chklib', 'lt'], 'adm', 'Usuarios, roles y acceso a las empresas, certificados de retenciones, errores en los libros y liquidaciones tributarias.'],
+  ['12.- PROVEEDORES', ['cli', 'prov', 'tprov'], 'conc', 'Listados de proveedores y clientes del ERP con su país, y seguimiento de las transacciones pendientes de proveedores.'],
+  ['13.- CBAM', ['cbamimp', 'cbaminst', 'cbamemi', 'cbamedua', 'cbamcalc', 'cbamaut', 'cbaminf', 'cbamcal', 'cbamdoc'], 'conc', 'Mecanismo de Ajuste en Frontera por Carbono: importaciones de los DUA, operadores e instalaciones, emisiones, certificados e informe trimestral.'],
+  ['ASISTENTE', ['cierre', 'exped', 'notif', 'reqres', 'vies', 'camblib', 'plazoded', 'devol', 'simfis', 'espejo', 'reglas'], 'conc', 'Cierre y expediente, notificaciones y requerimientos, controles de IVA, simulador, espejo del grupo y reglas aprendidas.'],
+];
+// Pestañas de conciliación: su botón de imprimir saca el resumen en A4 apaisado, ajustado a una hoja
+const CONC_TABS = new Set(['au111', 'au115', 'au123', 'au303', 'ivadif', 'c349i', 'c202', 'c200', 'c592', 'c583', 'c232', 'cruce', 'c631', 'chklib', 'cva', 'conc', 'rsop', 'adif', 'cis', 'concall', 'certret', 'concsiie', 'concsiir', 'cssoc', 'm303', 'm111', 'm200', 'c47', 'c465', 'c640', 'c642', 'ssconc']);
+const TABS = {
+  calf: ['Calendario Fiscal', 'Plazos y domiciliaciones', () => vistaObligaciones()],
+  chkf: ['Checking Fiscal', 'Obligaciones, plazos y límites', () => vistaObligaciones({ area: 'fiscal' })],
+  rmobl: ['Plazos registrales', 'Libros y depósito de cuentas', () => vistaObligaciones({ area: 'mercantil' })],
+  ficha: ['Ficha de la empresa', 'Datos y resumen', () => vistaFicha()],
+  opemp: ['Opciones Empresa', 'Sigla, tipo, programa, banco y logo', () => vistaEmpresas()],
+  m303: ['303 IVA', '4700 · 4750 · 472 · 477', () => vistaConciliaciones(['4700', '4750', '472', '477'])],
+  m111: ['111 · 115 · 123', 'Retenciones · 4751', () => vistaConciliaciones(['4751'])],
+  m200: ['200 · 202 Sociedades', '4752 · 473 · 474', () => vistaConciliaciones(['4752', '473', '474'])],
+  c47: ['Grupo 47', 'Administraciones Públicas', () => vistaConciliaciones(['47'])],
+  c465: ['465', 'Remuneraciones pendientes de pago', () => vistaConciliaciones(['465'])],
+  c640: ['640', 'Sueldos y salarios', () => vistaConciliaciones(['640'])],
+  c642: ['642', 'Seguridad Social a cargo de la empresa', () => vistaConciliaciones(['642'])],
+  ssconc: ['Nóminas y Seguridad Social', '476 · 465 · 640 · 642', () => vistaConciliaciones(['476', '465', '640', '642'])],
+  ssobl: ['Obligaciones laborales', 'RLC/RNT y nóminas', () => vistaObligaciones({ area: 'laboral' })],
+  concall: ['Todas las conciliaciones', 'Todas las cuentas', () => vistaConciliaciones()],
+  vistas: ['Vistas', 'Menú: bloques arriba o a la izquierda', () => vistaVistas()],
+  usuarios: ['Usuarios y roles', 'Accesos y empresas', () => vistaUsuarios(), true],
+};
+const AREA_TAB = { chkf: 'fiscal', rmobl: 'mercantil', ssobl: 'laboral' };
 
-  let sql = null;          // motor SQLite
-  let acceso = null;       // { token, caduca } solo en memoria
-  let conectado = false;   // true cuando las empresas están cargadas
-  let pendiente = false;   // hay cambios sin subir
-  let guardando = false;
-  let ocupado = 0;         // operaciones largas en curso (documentos, empresas)
-  let subiendo = false;    // hay documentos subiéndose
+// Insignias de las fichas del menú: pendientes en rojo, al día en verde.
+const pendObl = (area) => {
+  const n = S.obligaciones.filter((o) => (!S.sel || o.empresa_id === S.sel) && (!area || o.area === area)
+    && o.estado !== 'presentado' && delPeriodo(o)).length;
+  return n ? { t: `${n} pendientes`, c: 'rojo' } : { t: 'Al día', c: 'verde' };
+};
+const badgeConc = (cuentas) => {
+  if (!S.sel) return { t: 'Por empresa' };
+  const l = S.conciliaciones.filter((c) => c.empresa_id === S.sel && c.ejercicio === Number(S.ejercicio)
+    && (!cuentas || cuentas.some((p) => c.cuenta.startsWith(p))));
+  const n = l.filter((c) => estadoConc(c) === 'Descuadre').length;
+  return n ? { t: `${n} descuadres`, c: 'rojo' } : l.length ? { t: 'Todo cuadra', c: 'verde' } : { t: 'Sin datos' };
+};
+const BADGES_APP = {
+  calf: () => pendObl(''), chkf: () => pendObl('fiscal'), rmobl: () => pendObl('mercantil'), ssobl: () => pendObl('laboral'),
+  ficha: () => ({ t: 'Por empresa' }), opemp: () => ({ t: `${S.empresas.length} empresas` }),
+  m303: () => badgeConc(['4700', '4750', '472', '477']), m111: () => badgeConc(['4751']), m200: () => badgeConc(['4752', '473', '474']),
+  c47: () => badgeConc(['47']), c465: () => badgeConc(['465']), c640: () => badgeConc(['640']), c642: () => badgeConc(['642']),
+  ssconc: () => badgeConc(['476', '465', '640', '642']), concall: () => badgeConc(null),
+  usuarios: () => ({ t: `${S.usuarios.length} usuarios` }),
+};
+const insignia = (id) => {
+  const b = (BADGES_APP[id] ?? M.badges[id])?.();
+  return b ? `<span class="badge ${b.c ?? ''}">${esc(b.t)}</span>` : '';
+};
+const ICONOS = { aeat: 'png', rm: 'png', pgc: 'jpg', sii: 'png', tgss: 'png', emp: 'svg', ef: 'svg', conc: 'svg', ley: 'svg', adm: 'svg' };
+const iconoGrupo = (k) => (k === 'emp' && S.sel ? logoHtml(S.empresas.find((x) => x.id === S.sel), 'gico') // «Información empresa»: el logo de la empresa elegida
+  : k ?`<img class="gico" src="logos/grupo-${k}.${ICONOS[k]}?v=11" alt="" onerror="this.remove()">` : '');
 
-  const drive = window.Drive.crear({
-    carpeta: window.CONFIG.carpeta,
-    nombre: window.CONFIG.fichero,
-    token: () => (acceso && Date.now() < acceso.caduca ? acceso.token : null),
-    fetch: window.fetch.bind(window)
+// Bloques: píldoras en la barra izquierda (no se despliegan); al pulsar uno, sus pestañas salen en un panel arriba, centrado, donde antes estaba la fila de bloques
+function gruposVisibles() {
+  return GRUPOS.map(([tit, ids, ico, sub], i) => ({ i, tit, ico, sub, ids: ids.filter((id) => (!TABS[id][3] || esAdmin()) && (!TABS[id][4] || TABS[id][4]())) }))
+    .filter((g) => g.ids.length);
+}
+function vistaVistas() {
+  const v = vistaMenu();
+  const op = (k, tit, txt) => `<label class="vistas-chk"><input type="radio" name="vistaMenu" data-vista="${k}"${v === k ? ' checked' : ''}> <b>${tit}</b></label>
+    <p class="hint">${txt}</p>`;
+  return `<section class="dsec"><h3>Vista del menú</h3>
+    ${op('c', 'Vista de siempre', 'Los bloques van en la fila de arriba y su panel de pestañas sale debajo.')}
+    ${op('n', 'Vista nueva', 'Los bloques van como píldoras en la barra izquierda y, al pulsar uno, sus pestañas salen arriba, centradas, también como píldoras.')}
+    ${op('d', 'Vista clara', 'Diseño claro: cabecera a todo el ancho con el logo de la empresa, botonera blanca a la izquierda y las pestañas del bloque como tarjetas sobre el contenido.')}
+    <p class="hint">La elección se recuerda en este navegador.</p></section>
+    <section class="dsec"><h3>Tipo de letra</h3>
+    ${LETRAS.map(([id, nombre]) => `<label class="vistas-chk"><input type="radio" name="letraApp" data-letra="${id}"${letraApp() === id ? ' checked' : ''}> <b${id.startsWith('lm-') ? ` class="letra-muestra" style="font-family:'LM-${id.slice(3)}'"` : ''}>${nombre}</b></label>`).join('')}
+    <p class="hint">«Libro Mayor» es letra propia de la aplicación; «Are You Freakin' Serious» es de Misti's Fonts (www.mistifonts.com). Se aplica a toda la aplicación, en cualquier vista; los importes y porcentajes de las tablas se quedan con la letra normal para que se lean bien.</p>
+    <p class="hint">La elección se recuerda en este navegador.</p></section>`;
+}
+// Tipo de letra (se elige en Administración › Vistas): '' = la normal; 'ayfs' = «Are You Freakin' Serious»; 'lm-…' = «Libro Mayor» (letra propia, 5 variantes)
+const LETRAS = [['', 'Letra normal'], ['lm-redonda', 'Libro Mayor Redonda'], ['lm-fina', 'Libro Mayor Fina'], ['lm-ancha', 'Libro Mayor Ancha'], ['lm-tecnica', 'Libro Mayor Técnica'], ['lm-cursiva', 'Libro Mayor Cursiva'], ['ayfs', "Are You Freakin' Serious"]];
+const letraApp = () => { try { const v = localStorage.getItem('imp-letra'); return LETRAS.some(([id]) => id === v) ? v : ''; } catch { return ''; } };
+const aplicarLetra = () => { const cl = document.body.classList; [...cl].filter((c) => c.startsWith('letra-')).forEach((c) => cl.remove(c)); if (letraApp()) cl.add('letra-' + letraApp()); };
+aplicarLetra();
+// Vista del menú (se elige en Administración › Vistas): 'c' = la de siempre (bloques arriba); 'n' = bloques a la izquierda y pestañas en píldoras arriba; 'd' = como la nueva, con el diseño claro
+const vistaMenu = () => { try { const v = localStorage.getItem('imp-vista'); return ['c', 'n', 'd'].includes(v) ? v : localStorage.getItem('imp-menuNuevo') === '1' ? 'n' : 'c'; } catch { return 'c'; } };
+// en móvil y tablet (clase «movil», ver movil.js) los bloques van siempre en el menú lateral, aunque en el ordenador se use la vista de siempre
+const menuNuevo = () => vistaMenu() !== 'c' || document.documentElement.classList.contains('movil');
+const vistaClara = () => vistaMenu() === 'd';
+// Nombres cortos de los bloques en la vista clara (mismo orden que GRUPOS)
+const GRUPOS_CORTO = ['Información tributaria', 'Registro Mercantil', 'Información empresa', 'Modelos tributarios', 'Cuentas contables', 'SII', 'Estados financieros',
+  'Conciliaciones fiscales', 'Seguridad Social', 'Exenciones y leyes', 'Administración', 'Proveedores', 'CBAM', 'Asistente'];
+// Tamaño de las pestañas (vista nueva): ancho y texto, común a todas las del bloque; se cambia arrastrando el borde derecho (ancho) o el inferior (texto) y se recuerda en este navegador
+let TP = {}; try { TP = JSON.parse(localStorage.getItem('imp-tpill') || '{}') ?? {}; } catch { TP = {}; }
+const tpCfg = (i) => ({ w: null, t: 1, ...(TP[i] ?? {}) }); // w null = todas en una sola línea, repartiéndose el ancho
+const tpGuarda = () => { try { localStorage.setItem('imp-tpill', JSON.stringify(TP)); } catch { /* sin almacenamiento */ } };
+function bloquesLat() {
+  if (!menuNuevo()) return '';
+  const orden = (g) => (vistaClara() && g.i === 11 ? 9.5 : g.i); // vista clara: «Proveedores y clientes» va antes que «Administración»
+  return `<nav class="bl-wrap"><div class="bl-nav">${gruposVisibles().sort((a, b) => orden(a) - orden(b)).map((g) => `<button class="gpill${g.ids.includes(S.tab) ? ' act' : ''}${S.grp === g.i ? ' abierto' : ''}" data-grp="${g.i}">
+      ${iconoGrupo(g.ico)}<span><b>${esc(vistaClara() ? (GRUPOS_CORTO[g.i] ?? g.tit) : g.tit)}</b>${g.ids.includes(S.tab) ? `<small>${esc(TABS[S.tab][0])}</small>` : ''}</span></button>`).join('')}</div></nav>`;
+}
+function tabsNav() {
+  const grupos = gruposVisibles();
+  // vista nueva: las pestañas quedan fijas arriba y siempre visibles (las del bloque pulsado o, si no, las del bloque de la pestaña abierta)
+  const abierto = grupos.find((g) => g.i === S.grp) ?? (menuNuevo() ? grupos.find((g) => g.ids.includes(S.tab)) : null);
+  if (!menuNuevo()) { // vista de siempre: fila de bloques arriba y su panel de pestañas debajo
+    const nombre = (t) => { const s = t.replace(/^\d+\.-\s*/, ''); return s.charAt(0) + s.slice(1).toLowerCase(); };
+    return `<div class="tabs-wrap"><nav class="tabs" style="--ng:${grupos.length}">${grupos.map((g) => `<button class="gpill${g.ids.includes(S.tab) ? ' act' : ''}${S.grp === g.i ? ' abierto' : ''}" data-grp="${g.i}">
+      ${iconoGrupo(g.ico)}<span><b>${esc(g.tit)} ▾</b>${g.ids.includes(S.tab) ? `<small>${esc(TABS[S.tab][0])}</small>` : ''}</span></button>`).join('')}</nav>
+    ${abierto ? `<div class="gpanel" style="--emp:${S.sel ? M.colorEmp(S.sel) : '#14286a'}"><div class="gpanel-h"><span class="gpanel-ico">${iconoGrupo(abierto.ico)}</span>
+      <div><b>${esc(nombre(abierto.tit))}</b><small>${esc(abierto.sub)}</small></div></div>
+      <div class="tiles">${abierto.ids.map((id) => `<button class="tile${id === S.tab ? ' on' : ''}" data-tab="${id}">
+        <b>${esc(TABS[id][0])}</b><small>${esc(TABS[id][1])}</small>${insignia(id)}</button>`).join('')}</div></div>` : ''}</div>`;
+  }
+  // vista nueva: las pestañas del bloque abierto salen solas, como píldoras, arriba y centradas (sin panel detrás)
+  const c = abierto ? tpCfg(abierto.i) : null, rz = '<span class="tp-rz w" data-tprz="w" title="Arrastra para cambiar el ancho de todas las pestañas del bloque (doble clic: restablecer)"></span><span class="tp-rz t" data-tprz="t" title="Arrastra para cambiar el tamaño del texto de todas las pestañas del bloque (doble clic: restablecer)"></span>';
+  return `<div class="tabs-wrap tw-nuevo">${abierto ? `<div class="tpills${abierto.ids.length > 6 ? ' compacto' : ''}${c.w ? ' fijo' : ''}${c.a === 'l' ? ' al-l' : c.a === 'r' ? ' al-r' : ''}" data-g="${abierto.i}" style="${c.w ? `--pw:${c.w}px;` : ''}--pt:${c.t};--emp:${S.sel ? M.colorEmp(S.sel) : '#14286a'}">${abierto.ids.map((id) => `<button class="tpill${id === S.tab ? ' on' : ''}" data-tab="${id}">
+        <b>${esc(TABS[id][0])}</b><small>${esc(TABS[id][1])}</small>${insignia(id)}${rz}</button>`).join('')}</div>` : ''}</div>`;
+}
+
+// Años del desplegable de ejercicio: el actual más 1 y los 7 anteriores (y el elegido, si queda fuera).
+function ejercicios() {
+  const y = new Date().getFullYear();
+  const a = new Set([Number(S.ejercicio)]);
+  for (let i = y + 1; i >= y - 7; i--) a.add(i);
+  return [...a].sort((p, q) => q - p);
+}
+
+// Periodos que tiene cada empresa: sus 12 meses (grandes) o sus 4 trimestres (pymes); todas tienen además el anual (valor vacío). Sin empresa elegida salen meses y trimestres.
+const MESES_N = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const MM12 = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'));
+const periodosDe = (e) => (!e ? [...MM12, '1T', '2T', '3T', '4T'] : e.tipo === 'PYME' ? ['1T', '2T', '3T', '4T'] : MM12);
+const etiquetaPeriodo = (p) => (/^\d\d$/.test(p) ? `${p} · ${MESES_N[+p - 1]}` : `${p[0]}º trimestre (${p})`);
+
+// El tipo de empresa (GE mensual / PYME trimestral) puede cambiar de un ejercicio a otro: si hay un registro «tipoej» de ese ejercicio manda; si no, vale el de la ficha (tipoBase)
+function aplicarTipoEjercicio() {
+  const ej = Number(S.ejercicio);
+  S.empresas.forEach((e) => {
+    if (!('tipoBase' in e)) e.tipoBase = e.tipo ?? null;
+    const t = S.registros.find((x) => x.tipo === 'tipoej' && x.empresa_id === e.id && x.ejercicio === ej)?.datos?.tipo;
+    e.tipo = t === 'GE' || t === 'PYME' ? t : e.tipoBase;
   });
+}
+// Bloque 6 (SII): cada tabla va en su globo; las columnas de diferencias y las filas de TOTAL toman la vista nueva (amarillo, borde fino) y los ceros salen como «-».
+// Se marca desde aquí, sobre lo ya dibujado, para que valga igual en las siete pestañas del bloque.
+const CONC8_TABS = new Set(['au111', 'au115', 'au123', 'au303', 'ivadif', 'c349i', 'c202', 'c200', 'c592', 'c583', 'c232', 'cruce', 'c631', 'chklib', 'cva', 'conc', 'rsop', 'adif', 'cis', 'concall']);
+const SII_TABS = new Set(['siie', 'siir', 'concsiie', 'concsiir', 'fe', 'fr', 'siiplazo', 'cssoc']);
+function aplicarVistaSii() {
+  const v = root.querySelector('.vista.bl-sii'); if (!v) return;
+  v.querySelectorAll('table').forEach((tabla) => {
+    const fila = tabla.tHead?.rows[tabla.tHead.rows.length - 1];
+    if (fila) {
+      let c = 0; const dif = new Set();
+      [...fila.cells].forEach((th) => { const cs = th.colSpan || 1; if (cs === 1 && /^(Dif\.|Diferencia)/i.test(th.textContent.trim())) dif.add(c); c += cs; });
+      if (dif.size) {
+        tabla.classList.add('vsii'); c = 0;
+        [...fila.cells].forEach((th) => { if (dif.has(c)) th.classList.add('col-dif'); c += th.colSpan || 1; });
+        [...tabla.tBodies].forEach((tb) => [...tb.rows].forEach((tr) => { let k = 0; [...tr.cells].forEach((td) => { if ((td.colSpan || 1) === 1 && dif.has(k)) td.classList.add('col-dif'); k += td.colSpan || 1; }); }));
+      }
+    }
+    [...tabla.tBodies].forEach((tb) => [...tb.rows].forEach((tr) => { if (/^TOTAL/i.test(tr.cells[0]?.textContent.trim() ?? '')) { tr.classList.add('ttot'); tabla.classList.add('vsii'); } }));
+    tabla.querySelectorAll('td.num').forEach((td) => { if (!td.children.length && td.textContent.trim() === '0,00') td.textContent = '-'; });
+  });
+}
+// Escribir sin que nada te lo quite: si la pantalla se redibuja (p. ej. al terminar de guardar otro campo) mientras estás escribiendo, el campo
+// vuelve con lo escrito, el cursor donde estaba y sin seleccionarse entero (que era lo que hacía que lo siguiente que tecleabas lo borrara).
+const CAMPO_TXT = 'input:not([type=file]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea';
+const clavesCampo = (el) => [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => [a.name, a.value]);
+const mismosCampos = (k) => [...root.querySelectorAll(k.tag)].filter((x) => x.id === k.id && x.name === k.name && k.attrs.every(([nm, v]) => x.getAttribute(nm) === v));
+function guardarCampoActivo() {
+  const ae = document.activeElement;
+  if (!ae || !root.contains(ae) || !ae.matches?.(CAMPO_TXT) || ae.readOnly || ae.disabled) return null;
+  const k = { tag: ae.tagName.toLowerCase(), id: ae.id, name: ae.name, attrs: clavesCampo(ae) };
+  let ini = null, fin = null; try { ini = ae.selectionStart; fin = ae.selectionEnd; } catch { /* tipo sin selección */ }
+  return { ...k, idx: mismosCampos(k).indexOf(ae), valor: ae.value, ini, fin };
+}
+function devolverCampoActivo(g) {
+  if (!g || g.idx < 0) return false;
+  const el = mismosCampos(g)[g.idx];
+  if (!el || el.readOnly || el.disabled) return false;
+  if (el.value !== g.valor) el.value = g.valor;
+  el.focus({ preventScroll: true });
+  try { if (g.ini !== null) el.setSelectionRange(g.ini, g.fin); } catch { /* tipo sin selección */ }
+  return true;
+}
+function render() {
+  const campoActivo = guardarCampoActivo();
+  aplicarTipoEjercicio();
+  if (S.tab !== 'ini') M.limpiarAvisoD365?.(); // el aviso de lo recogido de D365 se quita al salir de Inicio
+  if (S.tab !== 'leyfac') M.limpiarRevFactura?.(); // la factura de «Revisión factura AEAT» se borra en cuanto se sale de la pestaña
+  if (!TABS[S.tab] || (TABS[S.tab][3] && !esAdmin())) S.tab = 'ini';
+  const e = S.empresas.find((x) => x.id === S.sel);
+  if (S.periodo && !periodosDe(e).includes(S.periodo)) S.periodo = ''; // el periodo elegido tiene que ser de esta empresa (meses o trimestres)
+  const per = S.periodo ? (PERIODOS[S.periodo] ?? S.periodo) : 'Todo el ejercicio';
+  const scrollTablas = [...root.querySelectorAll('.wrap')].map((w) => [w.scrollLeft, w.scrollTop]); // al redibujar, las tablas anchas no vuelven al principio
+  const listas = ['#fcTabla', '.tercero-tabla'].map((q) => { const x = root.querySelector(q); return x ? [q, x.scrollLeft, x.scrollTop, S.tab, S.sel] : null; }).filter(Boolean); // listas con desplazamiento propio (Emitidas, Recibidas, Proveedores, Clientes)
+  const clara = vistaClara(); // vista clara: la cabecera va arriba a todo el ancho (fuera de la zona principal) y lleva el logo de la empresa delante del de PO
+  const version = new URL(import.meta.url).searchParams.get('v') ?? '—';
+  const cabHtml = `<header class="doc"><div class="doc-l">${clara
+    ? `${e ? logoHtml(e, 'logo-aside logo-emp') : ''}<img class="logo-prog" src="logos/po-icono.svg?v=1" alt="PO Asesoría"><b class="logo-txt"><small>Asesoría</small>Fiscal<br>y contable</b>
+        <div><p class="doc-sub">Empresa · NIF</p><p class="doc-emp">${e ? esc(nombreEmp(e)) : 'Todas las empresas'}</p>
+        <p class="doc-per">${e ? esc(e.cif) : ''}${S.cargando ? ' · <span>Cargando datos…</span>' : ''}</p></div>`
+    : `<img class="logo-prog" src="logos/po-icono.svg?v=1" alt="PO Asesoría"><b class="logo-txt">FISCAL<br>Y CONTABLE</b>
+        <div>
+        <p class="doc-emp">${e ? `${esc(e.nombre)} · NIF ${esc(e.cif)}` : 'Todas las empresas'}</p>
+        <p class="doc-sub">Inicio · grupos de pestañas</p>
+        <p class="doc-per">Ejercicio ${esc(S.ejercicio)} · ${esc(per)}${S.cargando ? ' · <span>Cargando datos…</span>' : ''}</p></div>`}</div>
+        ${clara ? '<h2>CONCILIACIÓN FISCAL - CONTABLE</h2>' : '<h2>CONCILIACIÓN FISCAL – CONTABILIDAD – AUDITORÍA</h2>'}
+        <div class="doc-r"><div class="doc-sel no-print">
+          <div class="two">
+            <label>Ejercicio<select data-glob="ejercicio">${ejercicios().map((y) =>
+    `<option${y === Number(S.ejercicio) ? ' selected' : ''}>${y}</option>`).join('')}</select></label>
+            <label>Periodo<select data-glob="periodo">${periodosDe(e).map((p) => `<option value="${p}"${p === S.periodo ? ' selected' : ''}>${etiquetaPeriodo(p)}</option>`).join('')}<option value=""${S.periodo ? '' : ' selected'}>Anual (todo el ejercicio)</option></select></label>
+          </div>
+          <div class="lbl">Empresa${empresaSelector()}</div></div><img class="logo-cab logo-hg" src="logos/herogra-group.jpg?v=1" alt="Herogra Group"><div><span>${clara ? 'Fecha' : 'Fecha del documento'}</span><b>${fmt(hoy())}</b></div></div></header>`;
+  const usuario = S.perfil.email || S.perfil.nombre || '';
+  root.innerHTML = `<div class="layout${clara ? ' v-clara' : ''}">${clara ? cabHtml : ''}
+    <aside class="lat${menuNuevo() ? ' lat-nuevo' : ''}" style="--emp:${S.sel ? M.colorEmp(S.sel) : '#0071e3'}">
+      <div>${clara ? '<h1>Conciliación fiscal-contable</h1>' : `${e ? logoHtml(e, 'logo-aside') : ''}<h1>CONCILIACIÓN FISCAL – CONTABLE</h1>`}</div>
+      ${bloquesLat()}
+      ${puedeEditar() ? `<input type="file" id="archIn" multiple hidden>
+        <input type="file" id="carpetaIn" webkitdirectory multiple hidden>
+        <span class="hint" id="pdfEstado"></span>` : ''}
+      <div class="lat-ctl">
+      <div class="zoom-c no-print" title="Tamaño de esta pestaña y de sus tablas (cada pestaña guarda el suyo)"><span>Tamaño pestaña</span><button data-zoom="-" title="Reducir">−</button><button data-zoom="0" title="Volver al 100 %">${Math.round(zoomDe() * 100)} %</button><button data-zoom="+" title="Aumentar">+</button></div>
+      <div class="zoom-c no-print" title="Ajusta esta pestaña a la pantalla (un solo zoom para toda la pestaña, que se recuerda). Vuelve a pulsarlo para quitarlo."><span>Ajustar a pantalla</span><button data-zoom="ancho" class="${S.ajustes[S.tab] === 'ancho' ? 'on' : ''}" title="Que quepa en ancho">↔ Ancho</button><button data-zoom="pantalla" class="${S.ajustes[S.tab] === 'pantalla' ? 'on' : ''}" title="Que quepa en ancho y en alto, sin barras">⤢ Pantalla</button></div>
+      ${menuNuevo() ? (() => { const gs = gruposVisibles(), g = gs.find((x) => x.i === S.grp) ?? gs.find((x) => x.ids.includes(S.tab)), a = g ? (tpCfg(g.i).a ?? 'c') : 'c';
+    return `<div class="zoom-c no-print" title="Alineación del texto de las píldoras de las pestañas (todas las del bloque)"><span>Texto pestañas</span>${[['l', 'Izquierda', '⇤'], ['c', 'Centro', '↔'], ['r', 'Derecha', '⇥']].map(([k, n, s]) => `<button data-talin="${k}" title="${n}"${a === k ? ' class="on"' : ''}>${s}</button>`).join('')}</div>`; })() : ''}
+      ${/^mod/.test(S.tab) ? `<div class="zoom-c no-print" title="Ancho del formulario del modelo"><span>Ancho modelo</span><button data-forma="w-" title="Más estrecho">−</button><button data-forma="w0" title="Volver a 1200 px">${formaDe().w} px</button><button data-forma="w+" title="Más ancho">+</button></div>
+      <div class="zoom-c no-print" title="Tamaño del texto del formulario del modelo"><span>Texto modelo</span><button data-forma="t-" title="Texto más pequeño">−</button><button data-forma="t0" title="Volver al 100 %">${Math.round(formaDe().t * 100)} %</button><button data-forma="t+" title="Texto más grande">+</button></div>` : ''}
+      <div id="progSub" class="prog-sub no-print">${progHtml()}</div>
+      <div class="exp-c no-print"><button class="small" data-exportar="xlsx" title="Exporta a Excel las tablas de la pestaña abierta">⬇ Exportar a Excel</button> ${CONC_TABS.has(S.tab) ? '<button class="small" data-exportar="pdf" data-apaisado="1" title="Imprime el resumen en A4 apaisado, ajustado a una sola hoja. Para PDF elige «Guardar como PDF» como destino">Imprimir / PDF apaisado (1 hoja)</button>' : '<button class="small" data-exportar="pdf" title="Abre la impresión: elige «Guardar como PDF»">Imprimir / PDF</button>'}</div>
+      </div>
+      ${clara ? `<div class="lat-pie"><span class="pie-av">${esc(usuario.replace(/[^a-záéíóúñ]/gi, '').slice(0, 2).toUpperCase())}</span><span class="pie-tx"><b title="${esc(usuario)}">${esc(usuario)}</b><small>${ROLES[S.perfil.rol]}</small><small>Versión ${version}</small></span>
+        <button id="out" class="small">Salir</button></div>`
+    : `<div class="lat-pie">${esc(S.perfil.nombre || S.perfil.email)}<br><span class="chip">${ROLES[S.perfil.rol]}</span><br><span class="hint" style="color:#b9c4dc;font-size:.72rem">Versión ${version}</span>
+        <button id="out" class="small">Salir</button></div>`}
+    </aside>
+    <main class="princ">
+      ${clara ? '' : cabHtml}
+      ${tabsNav()}
+      <section class="vista${['siie', 'siir'].includes(S.tab) ? ' fijo-sii' : ''}${SII_TABS.has(S.tab) ? ' bl-sii' : ''}${CONC8_TABS.has(S.tab) ? ' bl-conc' : ''}" style="zoom:${zoomDe()};--z:${zoomDe()};${formaVars()}"><h3 class="tab-tit">${esc(TABS[S.tab][0])} <small>${esc(TABS[S.tab][1])}</small></h3>${TABS[S.tab][2]()}</section>
+    </main></div>`;
+  root.querySelectorAll('.wrap').forEach((w, i) => { if (scrollTablas[i]) { w.scrollLeft = scrollTablas[i][0]; w.scrollTop = scrollTablas[i][1]; } });
+  const cab = root.querySelector('header.doc');
+  if (cab) root.querySelector('.layout').style.setProperty('--hh', `${cab.offsetHeight}px`); // la cabecera queda fija y las pestañas se pegan debajo
+  alinearPanel();
+  ajustarInicio();
+  ajustarZoom();
+  aplicarVistaSii();
+  if (!devolverCampoActivo(campoActivo)) restaurarFoco();
+  // se vuelve a la misma altura de la lista (si es la misma pestaña y empresa); se hace al final, después de ajustar tamaños y devolver el cursor
+  listas.forEach(([q, x, y, tab, sel]) => { const el = tab === S.tab && sel === S.sel && root.querySelector(q); if (el) { el.scrollLeft = x; el.scrollTop = y; } });
+}
 
-  const indicar = texto => ($('#guardado').textContent = texto);
+// Ajustar a pantalla: mide la pestaña a tamaño 100 % y busca el zoom con el que cabe (en ancho, o en ancho y alto). Es un solo zoom para toda la pestaña.
+function ajustarZoom() {
+  const modo = S.ajustes[S.tab], v = root.querySelector('.vista');
+  if (!modo || !v) return;
+  v.style.zoom = 1; v.style.setProperty('--z', 1);
+  const vr = v.getBoundingClientRect();
+  let need = v.scrollWidth;
+  v.querySelectorAll('.wrap, .scroll390, table').forEach((e) => { if (e.closest('.v390-t.ancha')) return; /* esa tabla ya se ajusta sola al ancho */ const r = e.getBoundingClientRect(); need = Math.max(need, Math.ceil(r.left - vr.left + Math.max(e.scrollWidth, r.width))); });
+  let z = Math.min(1, v.clientWidth / Math.max(need, 1));
+  if (modo === 'pantalla') {
+    const libre = innerHeight - vr.top - 8, alto = Math.max(v.scrollHeight, 1);
+    z = Math.min(z, libre / alto);
+  }
+  z = Math.max(0.4, Math.round(z * 100) / 100);
+  S.zAuto[S.tab] = z;
+  v.style.zoom = z; v.style.setProperty('--z', z);
+  const b = root.querySelector('.zoom-c button[data-zoom="0"]'); if (b) b.textContent = `${Math.round(z * 100)} %`;
+}
+let tReaj = 0;
+window.addEventListener('resize', () => { clearTimeout(tReaj); tReaj = setTimeout(ajustarZoom, 150); });
 
-  function pedirAcceso() {
-    return new Promise((resolver, rechazar) => {
-      if (!window.google || !window.google.accounts) {
-        rechazar(new Error('No se ha podido cargar el acceso de Google. Revise la conexión o el bloqueador de anuncios y recargue la página.'));
+// Pantalla de inicio: la letra se ajusta al ancho y al alto de la ventana para que quepa sin barra de desplazamiento vertical
+function ajustarInicio() {
+  const el = root.querySelector('.inicio');
+  if (!el) return;
+  let tb = Math.min(innerWidth * 0.0085, 20);
+  for (let i = 0; i < 30; i++) {
+    el.style.setProperty('--ini', `${tb}px`);
+    if (document.documentElement.scrollHeight <= innerHeight + 1 || tb <= 6.5) break;
+    tb *= 0.95;
+  }
+}
+window.addEventListener('resize', () => ajustarInicio());
+
+// Celdas de importes editables: el foco sobrevive a los redibujados y se navega con flechas, Intro y tabulador
+let focoCelda = null;
+const ATTR_CELDA = ['data-prs', 'data-nom', 'data-id', 'data-fce', 'data-sie', 'data-il'];
+// Impuestos locales: doble clic en una fila con PDF lo abre
+root.addEventListener('dblclick', (ev) => { const du = ev.target.closest?.('[data-duasel]'); if (du && !ev.target.closest('button,select')) { ev.preventDefault(); M.duaAbrir(du.dataset.duasel); return; }
+  const pa = ev.target.closest?.('[data-prsabrir]'); if (pa && !ev.target.closest('select,button')) { ev.preventDefault(); M.abrirPrs(pa.dataset.prsabrir, ev.ctrlKey); return; }
+  const nt = ev.target.closest?.('[data-ntpdf]'); if (nt && !ev.target.closest('select,button,textarea,input')) { ev.preventDefault(); M.abrirArch(nt.dataset.ntpdf); return; }
+  const tr = ev.target.closest?.('[data-ilpdf]'); if (tr && !ev.target.closest('select,button')) { ev.preventDefault(); M.abrirArch(tr.dataset.ilpdf); } });
+function restaurarFoco() {
+  if (!focoCelda || (document.activeElement && document.activeElement !== document.body)) return;
+  const i = [...root.querySelectorAll(`input[${focoCelda.a}]`)].find((x) => x.getAttribute(focoCelda.a) === focoCelda.v);
+  if (i) { i.focus({ preventScroll: true }); i.select?.(); }
+}
+root.addEventListener('focusin', (ev) => {
+  const i = ev.target;
+  const a = i?.matches?.('td.in input') ? ATTR_CELDA.find((x) => i.hasAttribute(x)) : null;
+  focoCelda = a ? { a, v: i.getAttribute(a) } : null;
+});
+function celdaVecina(inp, dr, dc) {
+  const td = inp.closest('td'), tr = td.parentElement, filas = [...tr.parentElement.rows];
+  let r = filas.indexOf(tr), c = td.cellIndex;
+  for (;;) {
+    if (dr) r += dr; else c += dc;
+    const f = filas[r];
+    if (!f || c < 0 || c >= f.cells.length) return null;
+    const x = f.cells[c].querySelector('input');
+    if (x) return x;
+  }
+}
+const todoSel = (i) => i.selectionStart === 0 && i.selectionEnd === i.value.length; // al entrar en una celda se selecciona todo: así las flechas laterales también pasan a la vecina
+root.addEventListener('keydown', (ev) => {
+  const i = ev.target;
+  if (!i?.matches?.('td.in input') || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+  const k = ev.key;
+  let dest = null;
+  if (k === 'ArrowDown' || (k === 'Enter' && !ev.shiftKey)) dest = celdaVecina(i, 1, 0);
+  else if (k === 'ArrowUp' || (k === 'Enter' && ev.shiftKey)) dest = celdaVecina(i, -1, 0);
+  else if (k === 'ArrowRight' && (i.selectionStart === i.value.length || todoSel(i))) dest = celdaVecina(i, 0, 1);
+  else if (k === 'ArrowLeft' && (i.selectionEnd === 0 || todoSel(i))) dest = celdaVecina(i, 0, -1);
+  else return;
+  ev.preventDefault();
+  if (dest) { dest.focus(); dest.select?.(); }
+});
+
+// Números de las tablas (todas las pestañas): los importes van a la derecha, con separador de miles y decimales; los porcentajes, centrados y sin ceros decimales (21,00 → 21; los recargos 5,2 · 1,4 · 0,5 se quedan).
+// Columna de importes = la que tiene algún número con coma decimal; no se tocan las de números sin decimales (años, cuentas, n.º de facturas) ni las tablas campo/valor.
+const N_DEC = /^[-−+]?\s?(\d{1,3}(\.\d{3})+|\d+),\d+(\s?€)?$/; // importe con coma decimal: 1.234,5 · 1234,50 €
+const N_ENT = /^[-−+]?\s?(\d{1,3}(\.\d{3})+|\d+)(\s?€)?$/; // entero: 1234 · 1.234
+const N_PUNTO = /^[-−+]?\d+\.\d{1,2}$/; // decimal con punto, sin formato: 1234.5
+const N_VACIO = /^[-–—]?$/;
+const N_PCT = /^[-−+]?\s?\d+(,\d+)?\s?%?$/; // porcentaje: 21,00 · 5,2 % · 84
+const N_CAB_PCT = /%|porcentaje|^(tipos?|tipo (iva|irpf|re|ret\.?|retenci[oó]n|recargo)|recargo|coef\.?|coeficiente)$/i;
+function numFormato(t) {
+  const euro = /€/.test(t), neg = /^[-−]/.test(t);
+  let s = t.replace(/[€\s+−-]/g, '');
+  s = N_PUNTO.test(t) ? s : s.replace(/\./g, '').replace(',', '.');
+  const dec = (s.split('.')[1] ?? '').length, v = Number(s);
+  if (!Number.isFinite(v)) return t;
+  const f = new Intl.NumberFormat('es-ES', { useGrouping: 'always', minimumFractionDigits: 2, maximumFractionDigits: Math.max(2, dec) }).format(v);
+  return `${neg && v ? '-' : ''}${f}${euro ? ' €' : ''}`;
+}
+const pctFormato = (t) => t.replace(/,(\d*?)0+(?=\s?%?$)/, (m, d) => (d ? `,${d}` : '')); // quita los ceros decimales del final
+const soloTexto = (c) => c.childNodes.length === 1 && c.firstChild.nodeType === 3; // solo se reescribe la celda que es texto puro
+function alinearNumeros(raiz) {
+  raiz.querySelectorAll('table').forEach((tb) => {
+    if (tb.classList.contains('kv')) return;
+    const filas = [...tb.rows];
+    if (filas.some((r) => [...r.cells].some((c) => c.rowSpan > 1))) return; // con celdas combinadas en vertical no se sabe la columna
+    const cols = [];
+    filas.forEach((r) => { let k = 0; [...r.cells].forEach((c) => {
+      const col = (cols[k] ??= { pct: false, imp: false, celdas: [] }), t = c.textContent.trim();
+      if (c.colSpan === 1) {
+        if (c.tagName === 'TH') { if (N_CAB_PCT.test(t)) col.pct = true; }
+        else { if (/\d\s?%$/.test(t)) col.pct = true; if (N_DEC.test(t) || N_DEC.test(c.querySelector('input')?.value?.trim() ?? '')) col.imp = true; col.celdas.push(c); }
+      }
+      k += c.colSpan; }); });
+    cols.forEach((col) => { if (!col.imp && !col.pct) return; col.celdas.forEach((c) => {
+      const inp = c.querySelector('input'), t = c.textContent.trim();
+      if (col.pct) { // porcentajes: al centro
+        if (inp || !N_PCT.test(t)) return;
+        c.classList.add('n-cen');
+        if (soloTexto(c) && t.includes(',')) { const f = pctFormato(t); if (f !== t) c.firstChild.nodeValue = f; }
         return;
       }
-      window.google.accounts.oauth2.initTokenClient({
-        client_id: window.CONFIG.googleClientId,
-        scope: PERMISO,
-        callback: r => {
-          if (r.error || !window.google.accounts.oauth2.hasGrantedAllScopes(r, PERMISO)) {
-            rechazar(new Error('No se ha concedido el permiso de Google Drive.'));
-            return;
-          }
-          acceso = { token: r.access_token, caduca: Date.now() + (Number(r.expires_in) - 60) * 1000 };
-          resolver();
-        },
-        error_callback: e => rechazar(new Error(e.type === 'popup_failed_to_open'
-          ? 'El navegador ha bloqueado la ventana de Google: permita las ventanas emergentes.'
-          : 'No se ha completado el inicio de sesión de Google.'))
-      }).requestAccessToken();
-    });
-  }
-
-  async function motorSql() {
-    if (!sql) sql = await window.initSqlJs({ locateFile: f => 'vendor/' + f });
-    return sql;
-  }
-
-  // Datos guardados por la primera versión en este navegador, si los hay.
-  function datosAntiguos() {
-    try {
-      const texto = localStorage.getItem(CLAVE_ANTIGUA);
-      const d = texto ? C.leerCopia(JSON.parse(texto)) : null;
-      return d && d.empresas.length ? d : null;
-    } catch (e) {
-      return null;
-    }
-  }
-
-  const nombreCarpeta = e => (e.nombre + (e.nif ? ' ' + e.nif : '')).trim();
-  const foto = e => JSON.stringify(Object.assign({}, e, { id: undefined }));
-  const baseDeDatos = e => window.Db.escribir(sql, { empresas: [e] });
-  const ref = () => refs.get(estado.empresa) || null;
-  const puedeEditar = () => !!ref() && ref().rol !== 'consulta';
-  const esAdmin = () => !!ref() && ref().rol === 'admin';
-  const empresaPorCarpeta = carpeta => datos.empresas.find(e => refs.get(e.id).carpeta === carpeta) || null;
-
-  async function crearEmpresa(e, titulo) {
-    const r = await drive.crearEmpresa(titulo || nombreCarpeta(e), baseDeDatos(e));
-    e.id = nuevoId('e', datos.empresas);
-    r.guardado = foto(e);
-    datos.empresas.push(e);
-    refs.set(e.id, r);
-    return e;
-  }
-
-  // Carga todas las empresas propias y compartidas, conservando si se puede la seleccionada.
-  async function cargarEmpresas() {
-    await motorSql();
-    const seleccionada = ref() && ref().carpeta;
-    const cargadas = [], fallidas = [];
-    for (const r of await drive.listarEmpresas()) {
-      try {
-        const e = window.Db.leer(sql, await drive.leer(r.fichero)).empresas[0];
-        if (!e) throw new Error('la base de datos está vacía.');
-        cargadas.push({ e, r });
-      } catch (error) {
-        if (error.codigo === 'sesion' || error.codigo === 'red') throw error;
-        fallidas.push(Object.assign({ motivo: error.message }, r));
-      }
-    }
-    cargadas.sort((a, b) => a.e.nombre.localeCompare(b.e.nombre, 'es'));
-    datos = vacios();
-    refs.clear();
-    ilegibles = fallidas;
-    cargadas.forEach(({ e, r }, i) => {
-      e.id = 'e' + (i + 1);
-      r.guardado = foto(e);
-      datos.empresas.push(e);
-      refs.set(e.id, r);
-    });
-    const misma = seleccionada && empresaPorCarpeta(seleccionada);
-    if (!misma || (estado.borrador && estado.borrador.id)) estado.borrador = null;
-    estado.empresa = misma ? misma.id : datos.empresas[0] ? datos.empresas[0].id : null;
-    if (!estado.empresa) estado.pestana = 'ajustes';
-  }
-
-  // La versión anterior guardaba todas las empresas en un fichero: se separan, sin borrarlo.
-  async function migrar() {
-    const antiguo = await drive.antigua();
-    if (!antiguo) return false;
-    await motorSql();
-    const usados = new Set();
-    for (const e of window.Db.leer(sql, await drive.leer(antiguo.id)).empresas) {
-      let titulo = nombreCarpeta(e);
-      for (let n = 2; usados.has(titulo); n++) titulo = nombreCarpeta(e) + ' (' + n + ')';
-      usados.add(titulo);
-      try {
-        await drive.crearEmpresa(titulo, baseDeDatos(e));
-      } catch (error) {
-        if (error.codigo !== 'existe') throw error; // ya separada en un intento anterior
-      }
-    }
-    await drive.renombrar(antiguo.id, 'contagestion-version-anterior.sqlite');
-    return true;
-  }
-
-  async function conectar() {
-    await pedirAcceso();
-    indicar('Abriendo…');
-    const migrado = await migrar();
-    await cargarEmpresas();
-    conectado = true;
-    const antiguos = !datos.empresas.length && !ilegibles.length && datosAntiguos();
-    if (antiguos && confirm('Hay datos guardados en este navegador. ¿Copiarlos a Google Drive?')) {
-      for (const e of antiguos.empresas) await crearEmpresa(e);
-      estado.empresa = datos.empresas[0].id;
-    }
-    indicar('Guardado en Drive');
-    ir(!estado.empresa ? 'ajustes' : puedeEditar() ? 'asiento' : 'diario');
-    if (ilegibles.length) avisar('No se han podido abrir: ' + ilegibles.map(x => x.nombreCarpeta + ' (' + x.motivo + ')').join('; '), true);
-    else if (migrado) avisar('Cada empresa tiene ahora su propia base de datos. La anterior se conserva como contagestion-version-anterior.sqlite.');
-  }
-
-  async function recargar() {
-    await cargarEmpresas();
-    pendiente = false;
-    indicar('Guardado en Drive');
-    pintar();
-  }
-
-  function guardar() {
-    pendiente = true;
-    sincronizar();
-  }
-
-  // Sube las empresas modificadas, de una en una; si falla, los cambios se conservan en memoria.
-  async function sincronizar() {
-    if (guardando || !pendiente || !conectado) return;
-    guardando = true;
-    indicar('Guardando…');
-    let actual = null;
-    try {
-      while (pendiente) {
-        pendiente = false;
-        for (const e of datos.empresas.slice()) {
-          const r = refs.get(e.id);
-          if (!r || r.rol === 'consulta') continue;
-          const version = foto(e);
-          if (version === r.guardado) continue;
-          actual = e;
-          await drive.guardar(r, baseDeDatos(e));
-          r.guardado = version;
-        }
-      }
-      indicar('Guardado en Drive');
-      if ($('#aviso').dataset.sync) $('#aviso').hidden = true;
-    } catch (e) {
-      pendiente = true;
-      indicar('⚠ Cambios sin guardar');
-      const boton = (accion, texto) => `<button data-accion="${accion}">${texto}</button>`;
-      const botones = e.codigo === 'sesion' ? boton('reconectar', 'Volver a conectar')
-        : ['conflicto', 'permiso', 'noexiste'].includes(e.codigo) ? boton('recargar', 'Descartar mis cambios y recargar')
-        : boton('reintentar', 'Reintentar');
-      avisar('Cambios sin guardar' + (actual ? ' en ' + actual.nombre : '') + '. ' + e.message, true, botones + boton('copia', 'Descargar copia'));
-    } finally {
-      guardando = false;
-    }
-  }
-
-  // Al volver a la pestaña se cargan los cambios de otros usuarios y los accesos nuevos o retirados.
-  async function comprobarCambios() {
-    const libre = () => conectado && !pendiente && !guardando && !ocupado && !subiendo;
-    if (!libre() || document.visibilityState !== 'visible') return;
-    try {
-      const lista = await drive.listarEmpresas();
-      const conocidas = [...refs.values(), ...ilegibles];
-      const igual = lista.length === conocidas.length && lista.every(n =>
-        conocidas.some(r => r.carpeta === n.carpeta && r.revision === n.revision && r.rol === n.rol));
-      if (!igual && libre()) {
-        await recargar();
-        avisar('Se han cargado cambios guardados por otro usuario o equipo.');
-      }
-    } catch (e) { /* se informará al guardar */ }
-  }
-
-  const empresa = () => datos.empresas.find(e => e.id === estado.empresa) || null;
-  const nuevoId = (prefijo, lista) => prefijo + (lista.reduce((m, x) => Math.max(m, Number(x.id.slice(1)) || 0), 0) + 1);
-  const mapaCuentas = () => new Map(empresa().cuentas.map(c => [c.codigo, c.nombre]));
-  const cerrado = anio => empresa().cerrados.includes(anio);
-
-  // botones: HTML fijo de la aplicación (avisos de sincronización); el texto nunca se interpreta.
-  function avisar(texto, esError, botones) {
-    const a = $('#aviso');
-    a.textContent = texto;
-    if (botones) a.insertAdjacentHTML('beforeend', botones);
-    a.dataset.sync = botones ? '1' : '';
-    a.className = esError ? 'mal' : '';
-    a.hidden = false;
-    clearTimeout(avisar.t);
-    if (!esError) avisar.t = setTimeout(() => (a.hidden = true), 4000);
-  }
-
-  function descargar(nombre, contenido, tipo) {
-    const url = URL.createObjectURL(new Blob([contenido], { type: tipo }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = nombre.replace(/[\\/:*?"<>|]+/g, '_');
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  const exportarCsv = (informe, filas) =>
-    descargar(informe + ' ' + empresa().nombre + ' ' + estado.ejercicio + '.csv', C.csv(filas), 'text/csv;charset=utf-8');
-
-  // ---------- Armazón ----------
-  function pintar() {
-    const e = empresa();
-    $('#empresa').innerHTML = datos.empresas.length
-      ? datos.empresas.map(x => `<option value="${esc(x.id)}"${x.id === estado.empresa ? ' selected' : ''}>${esc(x.nombre)}</option>`).join('')
-      : '<option>Sin empresas</option>';
-    const actual = new Date().getFullYear();
-    const anios = new Set([actual - 1, actual, actual + 1, estado.ejercicio]);
-    if (e) e.asientos.forEach(a => anios.add(C.ejercicioDe(a)));
-    $('#ejercicio').innerHTML = [...anios].sort().map(a => `<option${a === estado.ejercicio ? ' selected' : ''}>${a}</option>`).join('');
-    // Cada rol ve solo lo que puede usar.
-    if (e && ((estado.pestana === 'usuarios' && !esAdmin()) || (estado.pestana === 'asiento' && !puedeEditar()))) estado.pestana = 'diario';
-    if (!e && estado.pestana !== 'ajustes') estado.pestana = 'ajustes';
-    const visible = id => !e || !((id === 'usuarios' && !esAdmin()) || (id === 'asiento' && !puedeEditar()));
-    $('#menu').innerHTML = PESTANAS.filter(([id]) => visible(id)).map(([id, n]) =>
-      `<button data-pestana="${id}"${conectado && id === estado.pestana ? ' aria-current="page"' : ''}${!conectado || (!e && id !== 'ajustes') ? ' disabled' : ''}>${n}</button>`).join('');
-    $('#empresa').disabled = $('#ejercicio').disabled = !conectado;
-    if (conectado) VISTAS[estado.pestana](); else vistaConexion();
-  }
-
-  function vistaConexion() {
-    vista.innerHTML = window.CONFIG.googleClientId ? `
-      <div class="tarjeta"><h2>Conectar con Google Drive</h2>
-        <p>Los datos y documentos de sus empresas se guardan en la carpeta <code>${esc(window.CONFIG.carpeta)}</code> de su Google Drive. También verá las empresas que otros usuarios compartan con usted.</p>
-        <p class="nota">Google pedirá permiso para ver y modificar los ficheros de su Drive: es necesario para abrir las empresas compartidas. ContaGestión solo actúa sobre sus propias carpetas.</p>
-        <button class="principal" data-accion="conectar">Iniciar sesión con Google</button>
-      </div>` : `
-      <div class="tarjeta"><h2>Falta configurar el acceso a Google Drive</h2>
-        <p>Se hace una sola vez. Siga las instrucciones del apartado <em>Configurar Google Drive</em> del fichero README y escriba el identificador de cliente en <code>config.js</code>.</p>
-      </div>`;
-  }
-
-  function ir(pestana) {
-    estado.pestana = pestana;
-    $('#aviso').hidden = true;
-    pintar();
-  }
-
-  const titulo = (texto, botones) => `<div class="barra"><h2>${esc(texto)} · ${esc(empresa().nombre)} · ${estado.ejercicio}</h2>${puedeEditar() ? '' : '<span class="nota">Solo consulta</span>'}${botones ? `<span class="fin">${botones}</span>` : ''}</div>`;
-  const BOTONES_INFORME = '<button data-accion="csv">Exportar CSV</button> <button data-accion="imprimir">Imprimir / PDF</button>';
-  let csvActual = null;
-
-  // ---------- Nuevo asiento ----------
-  const lineaVacia = () => ({ cuenta: '', concepto: '', debe: '', haber: '' });
-  function borradorNuevo() {
-    const fecha = estado.ejercicio === new Date().getFullYear() ? hoy() : estado.ejercicio + '-01-01';
-    return { id: null, fecha, concepto: '', documento: '', lineas: [lineaVacia(), lineaVacia()] };
-  }
-
-  function vistaAsiento() {
-    const b = estado.borrador || (estado.borrador = borradorNuevo());
-    const opciones = empresa().cuentas.slice().sort((x, y) => x.codigo.localeCompare(y.codigo))
-      .map(c => `<option value="${esc(c.codigo)}">${esc(c.nombre)}</option>`).join('');
-    vista.innerHTML = titulo(b.id ? 'Modificar asiento' : 'Nuevo asiento') + `
-      <form id="form-asiento" class="tarjeta" novalidate>
-        <div class="barra">
-          <label class="campo">Fecha<input type="date" name="fecha" value="${esc(b.fecha)}"></label>
-          <label class="campo ancho">Concepto<input name="concepto" value="${esc(b.concepto)}"></label>
-          <label class="campo">Documento<input name="documento" value="${esc(b.documento)}"></label>
-        </div>
-        <datalist id="cuentas">${opciones}</datalist>
-        <div class="tabla"><table>
-          <thead><tr><th style="width:22%">Cuenta</th><th>Concepto del apunte (opcional)</th><th class="num">Debe</th><th class="num">Haber</th><th></th></tr></thead>
-          <tbody>${b.lineas.map((l, i) => `
-            <tr data-linea="${i}">
-              <td><input list="cuentas" data-campo="cuenta" value="${esc(l.cuenta)}" inputmode="numeric" autocomplete="off" aria-label="Cuenta"><div class="nombre"></div></td>
-              <td><input data-campo="concepto" value="${esc(l.concepto)}" aria-label="Concepto del apunte"></td>
-              <td><input class="num" data-campo="debe" value="${esc(l.debe)}" inputmode="decimal" aria-label="Debe"></td>
-              <td><input class="num" data-campo="haber" value="${esc(l.haber)}" inputmode="decimal" aria-label="Haber"></td>
-              <td><button type="button" data-accion="quitar-linea" title="Quitar apunte">✕</button></td>
-            </tr>`).join('')}
-            <tr class="total"><td colspan="2" id="cuadre"></td><td class="num" id="t-debe"></td><td class="num" id="t-haber"></td><td></td></tr>
-          </tbody>
-        </table></div>
-        <div class="barra" style="margin:14px 0 0">
-          <button type="button" data-accion="anadir-linea">Añadir apunte</button>
-          <button type="button" data-accion="cuadrar">Cuadrar último apunte</button>
-          <span class="fin">
-            <button type="button" data-accion="descartar">${b.id ? 'Cancelar' : 'Limpiar'}</button>
-            <button type="submit" class="principal">Guardar asiento</button>
-          </span>
-        </div>
-      </form>
-      <p class="nota">Los importes admiten el formato 1.234,56. El nombre de una subcuenta no creada se toma de su cuenta superior.</p>`;
-    refrescarAsiento();
-  }
-
-  function refrescarAsiento() {
-    const mapa = mapaCuentas();
-    let debe = 0, haber = 0, malos = false;
-    document.querySelectorAll('[data-linea]').forEach(tr => {
-      const l = estado.borrador.lineas[tr.dataset.linea];
-      const nombre = /^\d{3,12}$/.test(l.cuenta) ? C.nombreCuenta(mapa, l.cuenta) : null;
-      const caja = tr.querySelector('.nombre');
-      caja.textContent = l.cuenta ? nombre || 'Cuenta no reconocida' : '';
-      caja.classList.toggle('mal', !!l.cuenta && !nombre);
-      const d = C.aCentimos(l.debe), h = C.aCentimos(l.haber);
-      if (isNaN(d) || isNaN(h)) malos = true;
-      debe += d || 0;
-      haber += h || 0;
-    });
-    $('#t-debe').textContent = eur(debe);
-    $('#t-haber').textContent = eur(haber);
-    const c = $('#cuadre');
-    c.textContent = malos ? 'Hay importes no válidos' : debe === haber ? 'Asiento cuadrado' : 'Diferencia: ' + eur(debe - haber);
-    c.className = !malos && debe === haber ? 'bien' : 'mal';
-  }
-
-  function guardarAsiento() {
-    if (!puedeEditar()) return;
-    const e = empresa();
-    const b = estado.borrador;
-    const lineas = b.lineas
-      .filter(l => l.cuenta || l.debe || l.haber || l.concepto)
-      .map(l => ({ cuenta: l.cuenta.trim(), concepto: l.concepto.trim(), debe: C.aCentimos(l.debe), haber: C.aCentimos(l.haber) }));
-    const previo = b.id ? e.asientos.find(a => a.id === b.id) : null;
-    const asiento = { fecha: b.fecha, concepto: b.concepto.trim(), documento: b.documento.trim(), tipo: previo ? previo.tipo : 'normal', lineas };
-    const errores = C.validarAsiento(asiento, e.cuentas);
-    if (!errores.length && cerrado(C.ejercicioDe(asiento))) errores.push('El ejercicio ' + C.ejercicioDe(asiento) + ' está cerrado.');
-    if (errores.length) { avisar(errores.join(' '), true); return; }
-    if (previo) Object.assign(previo, asiento);
-    else {
-      const id = nuevoId('a', e.asientos);
-      e.asientos.push(Object.assign({ id, orden: Number(id.slice(1)) }, asiento));
-    }
-    estado.ejercicio = C.ejercicioDe(asiento);
-    estado.borrador = null;
-    guardar();
-    if (previo) ir('diario');
-    else {
-      pintar();
-      estado.borrador.fecha = asiento.fecha;
-      pintar();
-    }
-    avisar('Asiento registrado.');
-  }
-
-  // ---------- Diario ----------
-  function vistaDiario() {
-    const mapa = mapaCuentas();
-    const lista = C.diario(empresa().asientos, estado.ejercicio);
-    const bloqueo = cerrado(estado.ejercicio) || !puedeEditar();
-    csvActual = ['Diario', [['Asiento', 'Fecha', 'Documento', 'Concepto', 'Cuenta', 'Nombre', 'Debe', 'Haber']].concat(
-      ...lista.map(a => a.lineas.map(l => [a.numero, fechaEs(a.fecha), a.documento, l.concepto || a.concepto, l.cuenta, C.nombreCuenta(mapa, l.cuenta), eur(l.debe), eur(l.haber)])))];
-    let debe = 0, haber = 0;
-    const filas = lista.map(a => `
-      <tr class="cabecera"><td colspan="2">Asiento ${a.numero} · ${fechaEs(a.fecha)} · ${esc(a.concepto)}${a.documento ? ' · ' + esc(a.documento) : ''}</td>
-        <td colspan="2" class="num">${bloqueo || a.tipo === 'regularizacion' || a.tipo === 'cierre' ? '' :
-          `<button class="enlace no-imprimir" data-accion="editar" data-id="${esc(a.id)}">Modificar</button> <button class="enlace no-imprimir mal" data-accion="borrar" data-id="${esc(a.id)}">Eliminar</button>`}</td></tr>
-      ${a.lineas.map(l => {
-        debe += l.debe; haber += l.haber;
-        return `<tr><td>${esc(l.cuenta)}</td><td>${esc(C.nombreCuenta(mapa, l.cuenta))}${l.concepto ? ` <span class="nombre">— ${esc(l.concepto)}</span>` : ''}</td><td class="num">${eurONada(l.debe)}</td><td class="num">${eurONada(l.haber)}</td></tr>`;
-      }).join('')}`).join('');
-    vista.innerHTML = titulo('Diario', BOTONES_INFORME) + (lista.length ? `
-      <div class="tarjeta tabla"><table><thead><tr><th>Cuenta</th><th>Nombre</th><th class="num">Debe</th><th class="num">Haber</th></tr></thead>
-      <tbody>${filas}<tr class="total"><td colspan="2">Totales</td><td class="num">${eur(debe)}</td><td class="num">${eur(haber)}</td></tr></tbody></table></div>`
-      : '<p class="tarjeta">No hay asientos en este ejercicio.</p>');
-  }
-
-  // ---------- Mayor ----------
-  function vistaMayor() {
-    const mapa = mapaCuentas();
-    const lista = C.diario(empresa().asientos, estado.ejercicio);
-    const usadas = C.saldos(lista).map(s => s.cuenta);
-    if (!usadas.includes(estado.cuentaMayor)) estado.cuentaMayor = usadas[0] || '';
-    const cuenta = estado.cuentaMayor;
-    let saldo = 0;
-    const movimientos = [];
-    for (const a of lista) {
-      for (const l of a.lineas) {
-        if (l.cuenta !== cuenta) continue;
-        saldo += l.debe - l.haber;
-        movimientos.push({ a, l, saldo });
-      }
-    }
-    csvActual = ['Mayor ' + cuenta, [['Fecha', 'Asiento', 'Documento', 'Concepto', 'Debe', 'Haber', 'Saldo']].concat(
-      movimientos.map(m => [fechaEs(m.a.fecha), m.a.numero, m.a.documento, m.l.concepto || m.a.concepto, eur(m.l.debe), eur(m.l.haber), eur(m.saldo)]))];
-    vista.innerHTML = titulo('Mayor', BOTONES_INFORME) + (usadas.length ? `
-      <div class="barra"><label class="campo ancho">Cuenta<select id="cuenta-mayor">${usadas.map(c => `<option value="${esc(c)}"${c === cuenta ? ' selected' : ''}>${esc(c)} · ${esc(C.nombreCuenta(mapa, c))}</option>`).join('')}</select></label></div>
-      <div class="tarjeta tabla"><h3 style="margin-top:0">${esc(cuenta)} · ${esc(C.nombreCuenta(mapa, cuenta))}</h3>
-      <table><thead><tr><th>Fecha</th><th>Asiento</th><th>Concepto</th><th class="num">Debe</th><th class="num">Haber</th><th class="num">Saldo</th></tr></thead>
-      <tbody>${movimientos.map(m => `<tr><td>${fechaEs(m.a.fecha)}</td><td>${m.a.numero}</td><td>${esc(m.l.concepto || m.a.concepto)}</td><td class="num">${eurONada(m.l.debe)}</td><td class="num">${eurONada(m.l.haber)}</td><td class="num">${eur(m.saldo)}</td></tr>`).join('')}</tbody></table>
-      <p class="nota">Saldo positivo: deudor. Saldo negativo: acreedor.</p></div>`
-      : '<p class="tarjeta">No hay movimientos en este ejercicio.</p>');
-  }
-
-  // ---------- Sumas y saldos ----------
-  function vistaSumas() {
-    const mapa = mapaCuentas();
-    // Sin regularización ni cierre, para que el balance siga siendo útil tras cerrar.
-    const filas = C.saldos(empresa().asientos, a => C.ejercicioDe(a) === estado.ejercicio && a.tipo !== 'regularizacion' && a.tipo !== 'cierre');
-    const t = filas.reduce((s, f) => {
-      s.debe += f.debe; s.haber += f.haber; s.deudor += Math.max(f.saldo, 0); s.acreedor += Math.max(-f.saldo, 0);
-      return s;
-    }, { debe: 0, haber: 0, deudor: 0, acreedor: 0 });
-    const celdas = f => [f.cuenta, C.nombreCuenta(mapa, f.cuenta), eur(f.debe), eur(f.haber), eur(Math.max(f.saldo, 0)), eur(Math.max(-f.saldo, 0))];
-    csvActual = ['Sumas y saldos', [['Cuenta', 'Nombre', 'Sumas Debe', 'Sumas Haber', 'Saldo deudor', 'Saldo acreedor']].concat(filas.map(celdas))];
-    vista.innerHTML = titulo('Sumas y saldos', BOTONES_INFORME) + (filas.length ? `
-      <div class="tarjeta tabla"><table><thead><tr><th>Cuenta</th><th>Nombre</th><th class="num">Debe</th><th class="num">Haber</th><th class="num">Deudor</th><th class="num">Acreedor</th></tr></thead>
-      <tbody>${filas.map(f => `<tr><td><button class="enlace" data-accion="ver-mayor" data-id="${esc(f.cuenta)}">${esc(f.cuenta)}</button></td><td>${esc(C.nombreCuenta(mapa, f.cuenta))}</td><td class="num">${eur(f.debe)}</td><td class="num">${eur(f.haber)}</td><td class="num">${eurONada(Math.max(f.saldo, 0))}</td><td class="num">${eurONada(Math.max(-f.saldo, 0))}</td></tr>`).join('')}
-      <tr class="total"><td colspan="2">Totales</td><td class="num">${eur(t.debe)}</td><td class="num">${eur(t.haber)}</td><td class="num">${eur(t.deudor)}</td><td class="num">${eur(t.acreedor)}</td></tr></tbody></table></div>`
-      : '<p class="tarjeta">No hay movimientos en este ejercicio.</p>');
-  }
-
-  // ---------- Balance ----------
-  function vistaBalance() {
-    const mapa = mapaCuentas();
-    const b = C.balance(empresa().asientos, estado.ejercicio);
-    const nombre = c => c.nombre || C.nombreCuenta(mapa, c.cuenta);
-    const filasCsv = [['Masa', 'Epígrafe', 'Cuenta', 'Nombre', 'Importe']];
-    const tabla = (tituloTabla, masas, total) => {
-      const cuerpo = Object.values(b.secciones).filter(s => masas.includes(s.masa) && s.cuentas.length).map(s => {
-        s.cuentas.forEach(c => filasCsv.push([tituloTabla, s.nombre, c.cuenta, nombre(c), eur(c.importe)]));
-        return `<tr class="cabecera"><td>${s.nombre}</td><td class="num">${eur(s.total)}</td></tr>` +
-          s.cuentas.map(c => `<tr class="detalle"><td>${esc(c.cuenta)} ${esc(nombre(c))}</td><td class="num">${eur(c.importe)}</td></tr>`).join('');
-      }).join('');
-      return `<div class="tarjeta tabla"><h3 style="margin-top:0">${tituloTabla}</h3><table><tbody>${cuerpo}<tr class="total"><td>Total</td><td class="num">${eur(total)}</td></tr></tbody></table></div>`;
-    };
-    const activo = tabla('Activo', ['activo'], b.activo);
-    const pasivo = tabla('Patrimonio neto y pasivo', ['patrimonio', 'pasivo'], b.patrimonio + b.pasivo);
-    csvActual = ['Balance', filasCsv];
-    const dif = b.activo - b.patrimonio - b.pasivo;
-    vista.innerHTML = titulo('Balance de situación', BOTONES_INFORME) +
-      `<p class="${dif ? 'mal' : 'bien'}">${dif ? 'El balance no cuadra: ' + eur(dif) : 'El balance cuadra.'}</p><div class="dos">${activo}${pasivo}</div>`;
-  }
-
-  // ---------- Pérdidas y ganancias ----------
-  function vistaPyg() {
-    const mapa = mapaCuentas();
-    const r = C.perdidasGanancias(empresa().asientos, estado.ejercicio);
-    const filasCsv = [['Epígrafe', 'Cuenta', 'Nombre', 'Importe']];
-    const total = (n, v) => { filasCsv.push([n, '', '', eur(v)]); return `<tr class="total"><td>${n}</td><td class="num">${eur(v)}</td></tr>`; };
-    const bloque = id => r.lineas.filter(l => l.bloque === id).map(l => {
-      filasCsv.push([l.nombre, '', '', eur(l.importe)]);
-      l.cuentas.forEach(c => filasCsv.push([l.nombre, c.cuenta, C.nombreCuenta(mapa, c.cuenta), eur(c.importe)]));
-      return `<tr class="cabecera"><td>${l.nombre}</td><td class="num">${eur(l.importe)}</td></tr>` +
-        l.cuentas.map(c => `<tr class="detalle"><td>${esc(c.cuenta)} ${esc(C.nombreCuenta(mapa, c.cuenta))}</td><td class="num">${eur(c.importe)}</td></tr>`).join('');
-    }).join('');
-    const cuerpo = bloque('explotacion') + total('A) Resultado de explotación', r.explotacion) +
-      bloque('financiero') + total('B) Resultado financiero', r.financiero) +
-      total('C) Resultado antes de impuestos', r.antesImpuestos) +
-      bloque('impuesto') + total('D) Resultado del ejercicio', r.resultado);
-    csvActual = ['Perdidas y ganancias', filasCsv];
-    vista.innerHTML = titulo('Pérdidas y ganancias', BOTONES_INFORME) +
-      `<div class="tarjeta tabla"><table><tbody>${cuerpo}</tbody></table><p class="nota">Ingresos en positivo y gastos en negativo.</p></div>`;
-  }
-
-  // ---------- Plan de cuentas ----------
-  function vistaPlan() {
-    const cuentas = empresa().cuentas.slice().sort((a, b) => a.codigo.localeCompare(b.codigo));
-    csvActual = ['Plan de cuentas', [['Cuenta', 'Nombre']].concat(cuentas.map(c => [c.codigo, c.nombre]))];
-    vista.innerHTML = titulo('Plan de cuentas', '<button data-accion="csv">Exportar CSV</button>') + `
-      ${puedeEditar() ? `<form id="form-cuenta" class="tarjeta barra">
-        <label class="campo">Código (3 a 12 cifras)<input name="codigo" required pattern="\\d{3,12}" inputmode="numeric"></label>
-        <label class="campo ancho">Nombre<input name="nombre" required></label>
-        <button class="principal">Añadir o renombrar</button>
-      </form>` : ''}
-      <div class="barra"><label class="campo ancho">Buscar<input id="buscar" placeholder="Código o nombre"></label></div>
-      <div class="tarjeta tabla"><table><thead><tr><th>Cuenta</th><th>Nombre</th><th></th></tr></thead>
-      <tbody id="lista-cuentas">${cuentas.map(c => `<tr><td>${esc(c.codigo)}</td><td>${esc(c.nombre)}</td><td class="num">${puedeEditar() ? `<button class="enlace mal" data-accion="borrar-cuenta" data-id="${esc(c.codigo)}">Eliminar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
-  }
-
-  // ---------- Documentos ----------
-  const tamanoLegible = n => (n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB');
-
-  function vistaDocumentos() {
-    const lista = empresa().documentos.filter(d => d.ejercicio === estado.ejercicio).slice().reverse();
-    vista.innerHTML = titulo('Documentos') + `
-      ${puedeEditar() ? `<form id="form-documentos" class="tarjeta barra">
-        <label class="campo">Ficheros (Excel, PDF, Word…)<input type="file" name="ficheros" multiple required></label>
-        <label class="campo ancho">Descripción (opcional)<input name="descripcion"></label>
-        <button class="principal"${subiendo ? ' disabled' : ''}>Subir a Drive</button>
-      </form>
-      <p class="nota">Se guardan en la carpeta de la empresa en Google Drive y quedan anotados en el ejercicio ${estado.ejercicio}.</p>` : ''}
-      ${lista.length ? `<div class="tarjeta tabla"><table><thead><tr><th>Fichero</th><th>Descripción</th><th>Subido</th><th class="num">Tamaño</th><th></th></tr></thead>
-      <tbody>${lista.map(d => `<tr><td>${esc(d.nombre)}</td><td>${esc(d.descripcion)}</td><td>${d.fecha ? esc(fechaEs(d.fecha)) : ''}</td><td class="num">${tamanoLegible(d.tamano)}</td>
-        <td class="num"><button class="enlace" data-accion="bajar-documento" data-id="${esc(d.driveId)}">Descargar</button>
-        <a href="https://drive.google.com/file/d/${esc(d.driveId)}/view" target="_blank" rel="noopener noreferrer">Abrir en Drive</a>
-        ${esAdmin() ? `<button class="enlace mal" data-accion="borrar-documento" data-id="${esc(d.driveId)}">Eliminar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
-      : '<p class="tarjeta">No hay documentos en este ejercicio.</p>'}`;
-  }
-
-  async function subirDocumentos(ficheros, descripcion) {
-    if (subiendo || !puedeEditar()) return;
-    const anio = estado.ejercicio, carpeta = ref().carpeta;
-    let hechos = 0;
-    subiendo = true;
-    if (estado.pestana === 'documentos') pintar();
-    try {
-      for (const f of ficheros) {
-        avisar('Subiendo ' + (hechos + 1) + ' de ' + ficheros.length + ': ' + f.name);
-        const driveId = await drive.subirDocumento(f, carpeta);
-        // Los datos pueden haberse recargado mientras se subía.
-        const e = empresaPorCarpeta(carpeta);
-        if (!e) throw new Error('La empresa ya no existe; el fichero ha quedado en Drive.');
-        e.documentos.push({ driveId, nombre: f.name, tipo: f.type, tamano: f.size, ejercicio: anio, fecha: hoy(), descripcion });
-        hechos++;
-        guardar();
-      }
-      avisar(hechos === 1 ? 'Documento guardado en Drive.' : hechos + ' documentos guardados en Drive.');
-    } catch (e) {
-      avisar('Subidos ' + hechos + ' de ' + ficheros.length + '. ' + e.message, true,
-        e.codigo === 'sesion' ? '<button data-accion="reconectar">Volver a conectar</button>' : '');
-    } finally {
-      subiendo = false;
-      if (estado.pestana === 'documentos') pintar();
-    }
-  }
-
-  const errorDrive = e => avisar(e.message, true, e.codigo === 'sesion' ? '<button data-accion="reconectar">Volver a conectar</button>' : '');
-
-  // ---------- Usuarios y roles ----------
-  const NOMBRE_PERMISO = { owner: 'Administrador (propietario)', writer: 'Gestor', reader: 'Consulta', commenter: 'Consulta' };
-
-  function vistaUsuarios() {
-    const carpeta = ref().carpeta;
-    vista.innerHTML = titulo('Usuarios') + `
-      <form id="form-usuario" class="tarjeta barra">
-        <label class="campo ancho">Correo de Google del usuario<input type="email" name="correo" required></label>
-        <label class="campo">Rol<select name="rol"><option value="reader">Consulta (solo ver)</option><option value="writer">Gestor (ver y modificar)</option></select></label>
-        <label class="campo">Empresas<select name="alcance"><option value="una">Solo ${esc(empresa().nombre)}</option><option value="todas">Todas las que administro</option></select></label>
-        <button class="principal">Dar acceso</button>
-      </form>
-      <p class="nota">Google envía un correo al usuario. Mientras la aplicación esté en prueba, añádalo además en
-        <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer">Google Cloud → Público → Usuarios de prueba</a> o no podrá entrar.</p>
-      <div class="tarjeta tabla" id="usuarios">Cargando usuarios…</div>`;
-    drive.permisos(carpeta).then(lista => {
-      const caja = $('#usuarios');
-      if (!caja || estado.pestana !== 'usuarios' || !ref() || ref().carpeta !== carpeta) return;
-      caja.innerHTML = `<table><thead><tr><th>Usuario</th><th>Rol en ${esc(empresa().nombre)}</th><th></th></tr></thead><tbody>${lista.map(u => `
-        <tr><td>${esc(u.emailAddress || u.displayName || 'Cualquiera con el enlace')}</td>
-          <td>${u.type === 'user' && u.role !== 'owner' ? `<select data-permiso="${esc(u.id)}" aria-label="Rol"><option value="reader"${u.role !== 'writer' ? ' selected' : ''}>Consulta</option><option value="writer"${u.role === 'writer' ? ' selected' : ''}>Gestor</option></select>` : esc(NOMBRE_PERMISO[u.role] || u.role)}</td>
-          <td class="num">${u.role !== 'owner' ? `<button class="enlace mal" data-accion="quitar-acceso" data-id="${esc(u.id)}">Quitar acceso</button>` : ''}</td></tr>`).join('')}</tbody></table>`;
-    }).catch(error => {
-      const caja = $('#usuarios');
-      if (caja) caja.textContent = 'No se han podido leer los usuarios.';
-      errorDrive(error);
-    });
-  }
-
-  async function darAcceso(f) {
-    const correo = f.elements.correo.value.trim(), rol = f.elements.rol.value;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) { avisar('Indique un correo válido.', true); return; }
-    const destinos = f.elements.alcance.value === 'todas' ? datos.empresas.filter(e => refs.get(e.id).rol === 'admin') : [empresa()];
-    if (!confirm('¿Dar acceso de ' + (rol === 'writer' ? 'Gestor' : 'Consulta') + ' a ' + correo + ' en: ' + destinos.map(e => e.nombre).join(', ') + '?')) return;
-    const boton = f.querySelector('button');
-    boton.disabled = true;
-    let hechas = 0;
-    try {
-      for (const e of destinos) {
-        await drive.darAcceso(refs.get(e.id).carpeta, correo, rol,
-          'Le han dado acceso a una empresa en ContaGestión: ' + location.origin + location.pathname);
-        hechas++;
-      }
-      pintar();
-      avisar('Acceso concedido a ' + correo + '.');
-    } catch (error) {
-      boton.disabled = false;
-      avisar('Acceso concedido en ' + hechas + ' de ' + destinos.length + ' empresas. ' + error.message, true);
-    }
-  }
-
-  // ---------- Empresas y copias ----------
-  function vistaAjustes() {
-    const e = empresa();
-    const anio = estado.ejercicio;
-    let cierre = '';
-    if (e && puedeEditar()) {
-      cierre = `<div class="tarjeta"><h3 style="margin-top:0">Cierre del ejercicio ${anio}</h3>` + (cerrado(anio)
-        ? `<p>El ejercicio está cerrado.</p><button data-accion="reabrir" class="peligro">Reabrir ejercicio ${anio}</button>`
-        : `<p class="nota">Genera los asientos de regularización y cierre, y el de apertura de ${anio + 1}. Puede reabrirse.</p><button data-accion="cerrar" class="principal">Cerrar ejercicio ${anio}</button>`) + '</div>';
-    }
-    vista.innerHTML = `<h2>Empresas y copias</h2>
-      ${datos.empresas.length ? '' : '<p>Para empezar, cree su primera empresa o restaure una copia de seguridad.</p>'}
-      <form id="form-empresa" class="tarjeta barra">
-        <label class="campo ancho">Nombre de la nueva empresa<input name="nombre" required></label>
-        <label class="campo">NIF<input name="nif"></label>
-        <button class="principal">Crear empresa</button>
-      </form>
-      ${datos.empresas.length ? `<div class="tarjeta tabla"><table><thead><tr><th>Empresa</th><th>NIF</th><th>Su rol</th><th class="num">Asientos</th><th></th></tr></thead><tbody>
-        ${datos.empresas.map(x => {
-          const r = refs.get(x.id);
-          return `<tr><td>${esc(x.nombre)}</td><td>${esc(x.nif)}</td><td>${ROLES[r.rol]}${r.rol !== 'admin' && r.propietario ? ` <span class="nombre">(de ${esc(r.propietario)})</span>` : ''}</td><td class="num">${x.asientos.length}</td><td class="num">${r.rol === 'admin' ? `<button class="enlace mal" data-accion="borrar-empresa" data-id="${esc(x.id)}">Eliminar</button>` : ''}</td></tr>`;
-        }).join('')}
-      </tbody></table></div>` : ''}
-      ${cierre}
-      <div class="tarjeta"><h3 style="margin-top:0">Copia de seguridad</h3>
-        <p class="nota">Cada empresa tiene su base de datos <code>${esc(window.CONFIG.fichero)}</code> en su carpeta de Google Drive. Conviene descargar una copia de vez en cuando.</p>
-        <div class="barra">
-          <button data-accion="copia"${datos.empresas.length ? '' : ' disabled'}>Descargar copia (JSON)</button>
-          <button data-accion="copia-sqlite">Descargar SQLite</button>
-          <label class="campo">Restaurar copia (sustituye las empresas incluidas en ella)<input type="file" id="restaurar" accept=".json,application/json"></label>
-        </div>
-      </div>`;
-  }
-
-  const VISTAS = { asiento: vistaAsiento, diario: vistaDiario, mayor: vistaMayor, sumas: vistaSumas, balance: vistaBalance, pyg: vistaPyg, plan: vistaPlan, documentos: vistaDocumentos, usuarios: vistaUsuarios, ajustes: vistaAjustes };
-
-  // ---------- Acciones ----------
-  const ACCIONES = {
-    csv: () => exportarCsv(csvActual[0], csvActual[1]),
-    imprimir: () => window.print(),
-    'anadir-linea': () => { estado.borrador.lineas.push(lineaVacia()); vistaAsiento(); },
-    'quitar-linea': (_, boton) => {
-      const lineas = estado.borrador.lineas;
-      lineas.splice(Number(boton.closest('tr').dataset.linea), 1);
-      while (lineas.length < 2) lineas.push(lineaVacia());
-      vistaAsiento();
-    },
-    cuadrar: () => {
-      const lineas = estado.borrador.lineas;
-      const ultima = lineas[lineas.length - 1];
-      const dif = lineas.slice(0, -1).reduce((t, l) => t + (C.aCentimos(l.debe) || 0) - (C.aCentimos(l.haber) || 0), 0);
-      ultima.debe = dif < 0 ? C.formato(-dif) : '';
-      ultima.haber = dif > 0 ? C.formato(dif) : '';
-      vistaAsiento();
-    },
-    descartar: () => {
-      const editando = estado.borrador.id;
-      estado.borrador = null;
-      if (editando) ir('diario'); else pintar();
-    },
-    editar: id => {
-      const a = empresa().asientos.find(x => x.id === id);
-      estado.borrador = {
-        id, fecha: a.fecha, concepto: a.concepto, documento: a.documento,
-        lineas: a.lineas.map(l => ({ cuenta: l.cuenta, concepto: l.concepto, debe: eurONada(l.debe), haber: eurONada(l.haber) }))
-      };
-      ir('asiento');
-    },
-    borrar: id => {
-      if (!confirm('¿Eliminar este asiento? No se puede deshacer.')) return;
-      empresa().asientos = empresa().asientos.filter(a => a.id !== id);
-      if (estado.borrador && estado.borrador.id === id) estado.borrador = null;
-      guardar(); pintar();
-    },
-    'ver-mayor': cuenta => { estado.cuentaMayor = cuenta; ir('mayor'); },
-    'borrar-cuenta': codigo => {
-      const e = empresa();
-      const resto = e.cuentas.filter(c => c.codigo !== codigo);
-      const huerfano = e.asientos.some(a => a.lineas.some(l => !C.nombreCuenta(resto, l.cuenta)));
-      if (huerfano) { avisar('La cuenta ' + codigo + ' tiene movimientos: no se puede eliminar.', true); return; }
-      if (!confirm('¿Eliminar la cuenta ' + codigo + '?')) return;
-      e.cuentas = resto;
-      guardar(); pintar();
-    },
-    'borrar-empresa': id => {
-      const e = datos.empresas.find(x => x.id === id), r = refs.get(id);
-      if (r.rol !== 'admin') return;
-      if (!confirm('¿Eliminar la empresa "' + e.nombre + '"? Su carpeta, con la base de datos y los documentos, irá a la papelera de Google Drive y dejarán de verla los demás usuarios.')) return;
-      ocupado++;
-      drive.papeleraEmpresa(r.carpeta).then(() => {
-        const actual = empresaPorCarpeta(r.carpeta);
-        if (!actual) return;
-        datos.empresas = datos.empresas.filter(x => x !== actual);
-        refs.delete(actual.id);
-        if (estado.empresa === actual.id) { estado.empresa = datos.empresas[0] ? datos.empresas[0].id : null; estado.borrador = null; }
-        pintar();
-        avisar('Empresa enviada a la papelera.');
-      }).catch(errorDrive).finally(() => ocupado--);
-    },
-    'quitar-acceso': idPermiso => {
-      if (!confirm('¿Quitar el acceso de este usuario a ' + empresa().nombre + '?')) return;
-      drive.quitarAcceso(ref().carpeta, idPermiso).then(() => { pintar(); avisar('Acceso retirado.'); }).catch(errorDrive);
-    },
-    cerrar: () => {
-      const e = empresa(), anio = estado.ejercicio;
-      if (e.asientos.some(a => C.ejercicioDe(a) === anio + 1 && a.tipo === 'apertura')) { avisar('Ya existe un asiento de apertura en ' + (anio + 1) + '.', true); return; }
-      if (cerrado(anio + 1)) { avisar('El ejercicio ' + (anio + 1) + ' está cerrado: reábralo antes.', true); return; }
-      const nuevos = C.asientosDeCierre(e.asientos, anio);
-      if (!nuevos.length) { avisar('No hay saldos que cerrar en ' + anio + '.', true); return; }
-      if (!confirm('¿Cerrar el ejercicio ' + anio + '?')) return;
-      for (const a of nuevos) {
-        const id = nuevoId('a', e.asientos);
-        e.asientos.push(Object.assign({ id, orden: Number(id.slice(1)), documento: '' }, a));
-      }
-      if (!C.nombreCuenta(e.cuentas, '129')) e.cuentas.push({ codigo: '129', nombre: 'Resultado del ejercicio' });
-      e.cerrados.push(anio);
-      estado.borrador = null;
-      guardar(); pintar(); avisar('Ejercicio ' + anio + ' cerrado.');
-    },
-    reabrir: () => {
-      const e = empresa(), anio = estado.ejercicio;
-      if (cerrado(anio + 1)) { avisar('Reabra primero el ejercicio ' + (anio + 1) + '.', true); return; }
-      if (!confirm('¿Reabrir ' + anio + '? Se eliminan la regularización, el cierre y la apertura de ' + (anio + 1) + '.')) return;
-      e.asientos = e.asientos.filter(a => !(
-        (C.ejercicioDe(a) === anio && (a.tipo === 'regularizacion' || a.tipo === 'cierre')) ||
-        (C.ejercicioDe(a) === anio + 1 && a.tipo === 'apertura')));
-      e.cerrados = e.cerrados.filter(x => x !== anio);
-      estado.borrador = null;
-      guardar(); pintar();
-    },
-    'bajar-documento': driveId => {
-      const d = empresa().documentos.find(x => x.driveId === driveId);
-      drive.descargarDocumento(driveId, ref().carpeta).then(b => descargar(d.nombre, b, d.tipo)).catch(errorDrive);
-    },
-    'borrar-documento': driveId => {
-      const e = empresa(), d = e.documentos.find(x => x.driveId === driveId);
-      if (!confirm('¿Enviar "' + d.nombre + '" a la papelera de Google Drive?')) return;
-      const quitar = () => {
-        for (const x of datos.empresas) x.documentos = x.documentos.filter(y => y.driveId !== driveId);
-        guardar(); pintar();
-      };
-      drive.aPapelera(driveId, ref().carpeta).then(quitar).catch(err => {
-        if (!['noexiste', 'ajeno', 'permiso'].includes(err.codigo)) return errorDrive(err);
-        quitar();
-        if (err.codigo === 'permiso') avisar('Se ha quitado de la lista, pero el fichero es de otro usuario y sigue en Drive.', true);
-      });
-    },
-    copia: () => descargar('ContaGestion copia ' + hoy() + '.json', JSON.stringify(datos, null, 1), 'application/json'),
-    'copia-sqlite': () => descargar('ContaGestion copia ' + hoy() + '.sqlite', window.Db.escribir(sql, datos), 'application/vnd.sqlite3'),
-    conectar: (_, boton) => {
-      boton.disabled = true;
-      return conectar().catch(e => { indicar(''); avisar(e.message, true); }).finally(() => (boton.disabled = false));
-    },
-    reconectar: () => pedirAcceso().then(sincronizar).catch(e => avisar(e.message, true, '<button data-accion="reconectar">Volver a conectar</button><button data-accion="copia">Descargar copia</button>')),
-    reintentar: () => sincronizar(),
-    recargar: () => {
-      if (!confirm('Se perderán los cambios que no se han guardado. ¿Continuar?')) return;
-      recargar().then(() => ($('#aviso').hidden = true)).catch(e => avisar(e.message, true, '<button data-accion="recargar">Reintentar</button><button data-accion="copia">Descargar copia</button>'));
-    }
-  };
-
-  document.addEventListener('click', ev => {
-    const boton = ev.target.closest('button');
-    if (!boton) return;
-    if (boton.dataset.pestana) ir(boton.dataset.pestana);
-    else if (boton.dataset.accion) ACCIONES[boton.dataset.accion](boton.dataset.id, boton);
+      if (inp) { const v = inp.value.trim(); if (N_DEC.test(v) || N_ENT.test(v) || N_VACIO.test(v)) inp.classList.add('n-der'); return; }
+      if (!(N_DEC.test(t) || N_ENT.test(t) || N_PUNTO.test(t) || N_VACIO.test(t))) return;
+      c.classList.add('n-der');
+      if (N_VACIO.test(t) || !soloTexto(c)) return;
+      const f = numFormato(t); if (f !== t) c.firstChild.nodeValue = f;
+    }); });
   });
+}
+// Se repasa cada vez que cambia el contenido de la pestaña (también cuando una tabla se redibuja sola), una vez por fotograma
+let numPend = false;
+new MutationObserver((ms) => {
+  if (numPend || !ms.some((m) => m.target === root || m.target.closest?.('.vista'))) return;
+  numPend = true;
+  requestAnimationFrame(() => { numPend = false; const v = root.querySelector('.vista'); if (v) { try { alinearNumeros(v); } catch (e) { console.warn('números:', e.message); } } });
+}).observe(root, { childList: true, subtree: true });
 
-  document.addEventListener('input', ev => {
-    const t = ev.target;
-    if (t.closest('#form-asiento')) {
-      const tr = t.closest('[data-linea]');
-      if (tr) estado.borrador.lineas[tr.dataset.linea][t.dataset.campo] = t.value;
-      else estado.borrador[t.name] = t.value;
-      refrescarAsiento();
-    } else if (t.id === 'buscar') {
-      const q = t.value.trim().toLowerCase();
-      document.querySelectorAll('#lista-cuentas tr').forEach(tr => {
-        tr.hidden = !(tr.cells[0].textContent + ' ' + tr.cells[1].textContent).toLowerCase().includes(q);
-      });
-    }
-  });
+function refrescarTabs() {
+  const w = root.querySelector('.tabs-wrap'), b = root.querySelector('.bl-wrap');
+  if (!w) return;
+  w.outerHTML = tabsNav();
+  if (b) b.outerHTML = bloquesLat();
+  alinearPanel();
+}
 
-  document.addEventListener('change', ev => {
-    const t = ev.target;
-    if (t.id === 'empresa') { estado.empresa = t.value; estado.borrador = null; ir(estado.pestana); }
-    else if (t.id === 'ejercicio') { estado.ejercicio = Number(t.value); estado.borrador = null; ir(estado.pestana); }
-    else if (t.id === 'cuenta-mayor') { estado.cuentaMayor = t.value; vistaMayor(); }
-    else if (t.id === 'restaurar' && t.files[0]) restaurar(t.files[0]);
-    else if (t.dataset.permiso) {
-      drive.cambiarRol(ref().carpeta, t.dataset.permiso, t.value)
-        .then(() => avisar('Rol cambiado.'))
-        .catch(error => { pintar(); errorDrive(error); });
-    }
-  });
+// El panel de pestañas sale arriba, centrado en la pantalla (donde antes estaba la fila de bloques)
+function alinearPanel() {
+  const p = root.querySelector('.gpanel'), pill = root.querySelector('.gpill.abierto'), wrap = root.querySelector('.tabs-wrap');
+  if (wrap) { const h = () => document.documentElement?.style?.setProperty('--tabsH', `${wrap.offsetHeight}px`); h(); window.addEventListener?.('resize', h, { once: true }); }
+  if (!p?.style || !pill || !wrap) return;
+  const ancho = Math.min(wrap.clientWidth - 48, 1100);
+  p.style.width = `${ancho}px`;
+  p.style.marginRight = '0';
+  p.style.marginLeft = `${Math.min(Math.max(pill.offsetLeft - 8, 24), Math.max(24, wrap.clientWidth - ancho - 24))}px`;
+}
 
-  // Sustituye las empresas incluidas en la copia (o las crea). Las demás no se tocan.
-  async function restaurar(fichero) {
-    ocupado++;
-    try {
-      const copia = C.leerCopia(JSON.parse(await fichero.text()));
-      if (!confirm('Se sustituirán los datos de: ' + copia.empresas.map(e => e.nombre).join(', ') + '. ¿Continuar?')) return pintar();
-      const omitidas = [];
-      for (const nueva of copia.empresas) {
-        const actual = datos.empresas.find(e => nombreCarpeta(e) === nombreCarpeta(nueva));
-        if (!actual) { await crearEmpresa(nueva); continue; }
-        if (refs.get(actual.id).rol === 'consulta') { omitidas.push(actual.nombre); continue; }
-        // Los documentos subidos después de la copia siguen en la lista.
-        const enCopia = new Set(nueva.documentos.map(d => d.driveId));
-        const documentos = nueva.documentos.concat(actual.documentos.filter(d => !enCopia.has(d.driveId)));
-        Object.assign(actual, nueva, { id: actual.id, documentos });
-      }
-      if (!empresa() && datos.empresas.length) estado.empresa = datos.empresas[0].id;
-      estado.borrador = null;
-      guardar(); pintar();
-      avisar(omitidas.length ? 'Copia restaurada salvo (solo consulta): ' + omitidas.join(', ') : 'Copia restaurada.', omitidas.length > 0);
-      // El fichero cargado también se conserva en Drive.
-      drive.subirCopia(fichero).catch(errorDrive);
-    } catch (e) {
-      pintar();
-      avisar(e instanceof SyntaxError ? 'El fichero no es una copia válida.' : e.message, true);
-    } finally {
-      ocupado--;
-    }
-  }
+function vistaFicha() {
+  const e = S.empresas.find((x) => x.id === S.sel);
+  if (!e) return '<p class="vacio">Elija una empresa en el desplegable de la izquierda.</p>';
+  const obl = S.obligaciones.filter((o) => o.empresa_id === e.id);
+  const pend = obl.filter((o) => o.estado !== 'presentado').length;
+  const venc = obl.filter((o) => o.vencimiento && o.vencimiento < hoy() && o.estado !== 'presentado').length;
+  const conc = S.conciliaciones.filter((c) => c.empresa_id === e.id && c.ejercicio === Number(S.ejercicio));
+  const desc = conc.filter((c) => estadoConc(c) === 'Descuadre').length;
+  return `<div class="ficha"><div>${logoHtml(e, 'logo-ficha')}</div><dl>
+    <dt>Razón social</dt><dd>${esc(e.nombre)}</dd><dt>CIF</dt><dd>${esc(e.cif)}</dd>
+    <dt>Siglas</dt><dd>${esc(e.siglas)}</dd><dt>Tipo</dt><dd>${esc(e.tipo)}</dd>
+    <dt>Obligaciones pendientes</dt><dd>${pend}${venc ? ` · <span class="rojo">${venc} vencidas</span>` : ''}</dd>
+    <dt>Conciliaciones ${esc(S.ejercicio)}</dt><dd>${conc.length}${desc ? ` · <span class="rojo">${desc} con descuadre</span>` : ''}</dd>
+    <dt>Notas</dt><dd>${esc(e.notas)}</dd></dl>
+    ${puedeEditar() ? `<button class="primary" data-act="edit-emp" data-id="${e.id}">Editar ficha</button>` : ''}</div>`;
+}
 
-  async function nuevaEmpresa(f) {
-    const nombre = f.elements.nombre.value.trim();
-    if (!nombre) return;
-    const e = { nombre, nif: f.elements.nif.value.trim().toUpperCase(), cuentas: window.PLAN_BASE.map(c => Object.assign({}, c)), asientos: [], cerrados: [], documentos: [] };
-    const boton = f.querySelector('button');
-    boton.disabled = true;
-    ocupado++;
-    try {
-      await crearEmpresa(e);
-      estado.empresa = e.id;
-      estado.borrador = null;
-      ir('asiento'); avisar('Empresa creada con el plan de cuentas base.');
-    } catch (error) {
-      boton.disabled = false;
-      errorDrive(error);
-    } finally {
-      ocupado--;
-    }
-  }
+// Las obligaciones con periodo "AAAA" o "AAAA-xx" se filtran por ejercicio y periodo; el resto siempre se ve.
+function delPeriodo(o) {
+  const m = /^(\d{4})(?:-(.+))?$/.exec(o.periodo ?? '');
+  if (!m) return true;
+  if (m[1] !== String(S.ejercicio)) return false;
+  return !S.periodo || !m[2] || m[2] === S.periodo;
+}
 
-  document.addEventListener('submit', ev => {
+function vistaObligaciones({ area = '' } = {}) {
+  const f = { ...S.filtro, empresa: S.sel, area: area || S.filtro.area };
+  const lista = S.obligaciones.filter((o) => delPeriodo(o) &&
+    (!f.empresa || o.empresa_id === f.empresa) && (!f.area || o.area === f.area) && (!f.estado || o.estado === f.estado));
+  const filas = lista.map((o) => {
+    const vencida = o.vencimiento && o.vencimiento < hoy() && o.estado !== 'presentado';
+    return `<tr class="${vencida ? 'vencida' : o.estado === 'presentado' ? 'fila-ok' : ''}">
+      <td>${esc(empNombre(o.empresa_id))}</td><td>${AREAS[o.area]}</td>
+      <td>${esc(o.nombre)}<br><small>${esc(o.notas)}</small></td><td>${esc(o.periodo)}</td>
+      <td>${fmt(o.vencimiento)}${vencida ? ' ⚠' : ''}</td>
+      <td>${puedeEditar()
+        ? `<select data-estado="${o.id}">${opts(ESTADOS, o.estado)}</select>`
+        : ESTADOS[o.estado]}</td>
+      <td class="acciones">${puedeEditar()
+        ? `<button class="small" data-act="edit-obl" data-id="${o.id}">Editar</button>
+           <button class="small danger" data-act="del-obl" data-id="${o.id}">Borrar</button>` : ''}</td></tr>`;
+  }).join('');
+  return `<div class="bar">
+    ${area ? '' : `<label>Área<select data-filtro="area"><option value="">Todas</option>${opts(AREAS, f.area)}</select></label>`}
+    <label>Estado<select data-filtro="estado"><option value="">Todos</option>${opts(ESTADOS, f.estado)}</select></label>
+    <span class="space"></span>
+    ${puedeEditar() && S.empresas.length ? `<button data-act="calendario">Calendario estándar</button>
+      <button class="primary" data-act="new-obl">Nueva obligación</button>` : ''}</div>
+    ${lista.length ? `<div class="wrap"><table class="tabla"><thead><tr><th>Empresa</th><th>Área</th><th>Obligación</th>
+      <th>Periodo</th><th>Vence</th><th>Estado</th><th></th></tr></thead><tbody>${filas}</tbody></table></div>`
+      : '<p class="vacio">No hay obligaciones que mostrar.</p>'}`;
+}
+
+// Programa contable de cada empresa: D365 salvo Fertinova (Business Central, un solo libro de IVA con ventas y compras)
+const PROGRAMAS = { D365: 'D365', BC: 'Business Central' };
+const programaDe = (e) => e?.datos?.programa || (/fertinova/i.test(e?.nombre ?? '') ? 'BC' : 'D365');
+async function guardarEmpCampo(clave, valor) {
+  const [id, campo] = clave.split('|');
+  const e = S.empresas.find((x) => x.id === id);
+  if (!e) return;
+  const cambio = campo === 'siglas' ? { siglas: nul(valor.trim().toUpperCase()) } : campo === 'tipo' ? { tipo: nul(valor) }
+    : { datos: { ...(e.datos ?? {}), [campo]: valor.trim() } };
+  const { error } = await db.from('empresas').update(cambio).eq('id', id);
+  if (error) return void alert(error.message);
+  await cargar(); render();
+}
+// Logo elegido a mano: se reduce a 240 px de alto y se guarda en la ficha de la empresa (si no hay, se usa logos/NIF.jpg)
+async function subirLogo(id, file) {
+  const e = S.empresas.find((x) => x.id === id);
+  if (!e || !file) return;
+  try {
+    const img = await createImageBitmap(file), k = Math.min(1, 240 / img.height), cv = document.createElement('canvas');
+    cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+    const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(img, 0, 0, cv.width, cv.height);
+    await guardarEmpDatos(e, { ...(e.datos ?? {}), logo: cv.toDataURL('image/jpeg', 0.85) });
+  } catch (err) { alert(`No se pudo leer la imagen: ${err.message}`); }
+}
+async function guardarEmpDatos(e, datos) {
+  const { error } = await db.from('empresas').update({ datos }).eq('id', e.id);
+  if (error) return void alert(error.message);
+  await cargar(); render();
+}
+function vistaEmpresas() {
+  const ed = puedeEditar();
+  const cel = (e, campo, v, ph = '') => (ed ? `<input class="emp-in" data-empf="${e.id}|${campo}" value="${esc(v ?? '')}" placeholder="${ph}">` : esc(v ?? ''));
+  const sel = (e, campo, ops, v) => (ed ? `<select data-empf="${e.id}|${campo}">${Object.entries(ops).map(([k, t]) => `<option value="${k}"${k === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>` : esc(ops[v] ?? v ?? ''));
+  const TIPOS = { '': '—', GE: 'Gran empresa (mensual)', PYME: 'Pyme (trimestral)' };
+  const filas = [...S.empresas].sort((a, b) => (idxEmp(a) < 0 ? 99 : idxEmp(a)) - (idxEmp(b) < 0 ? 99 : idxEmp(b))).map((e) => `<tr><td><div class="emp">${logoHtml(e)}${esc(etiquetaEmp(e))}</div></td><td>${esc(e.cif)}</td>
+    <td>${cel(e, 'siglas', e.siglas, 'Sigla')}</td><td>${sel(e, 'tipo', TIPOS, e.tipoBase ?? e.tipo ?? '')}</td><td>${sel(e, 'programa', PROGRAMAS, programaDe(e))}</td><td>${cel(e, 'banco', e.datos?.banco, 'Banco')}</td>
+    <td class="acciones">${ed ? `<label class="small lbl-btn" title="Cambiar el logo">Logo<input type="file" accept="image/*" data-emplogo="${e.id}" hidden></label>${e.datos?.logo ? `<button class="small" data-act="emp-logodel" data-id="${e.id}" title="Quitar el logo cambiado">sin logo</button>` : ''}` : ''}</td>
+    <td class="acciones">${ed ? `<button class="small" data-act="edit-emp" data-id="${e.id}">Editar</button>` : ''}${esAdmin() ? `<button class="small danger" data-act="del-emp" data-id="${e.id}" title="Borrar">✕</button>` : ''}</td></tr>`).join('');
+  return `<div class="bar"><span class="space"></span>
+    ${ed ? '<button class="primary" data-act="new-emp">Nueva empresa</button>' : ''}</div>
+    ${S.empresas.length ? `<div class="wrap"><table class="tabla"><thead><tr><th>Empresa</th><th>NIF</th><th>Sigla</th><th>Tipo</th><th>Programa</th><th>Banco</th><th>Logo</th><th></th></tr></thead>
+      <tbody>${filas}</tbody></table></div>
+      <p class="hint">La sigla es la que usan los asientos de liquidación (HER, ESP…). Programa contable: D365, y Business Central en Fertinova (su libro de IVA trae ventas y compras en un solo archivo y se reparte solo al cargarlo en Facturas emitidas o recibidas).</p>` : '<p class="vacio">No hay empresas asignadas.</p>'}`;
+}
+
+function vistaUsuarios() {
+  const filas = S.usuarios.map((u) => {
+    const yo = u.id === S.perfil.id;
+    const n = S.asign.filter((a) => a.user_id === u.id).length;
+    return `<tr><td>${esc(u.nombre)}<br><small>${esc(u.email)}</small></td>
+      <td>${yo ? esc(ROLES[u.rol]) + ' (usted)' : `<select data-rol="${esc(u.id)}">${opts(ROLES_ALTA, u.rol)}</select>`}</td>
+      <td><input type="checkbox" data-activo="${esc(u.id)}" ${u.activo ? 'checked' : ''} ${yo ? 'disabled' : ''}></td>
+      <td>${yo ? 'Las suyas y las compartidas' : `${n} empresa(s) <button class="small" data-act="asig" data-id="${esc(u.id)}">Asignar</button>`}</td></tr>`;
+  }).join('');
+  return `<div class="bar"><span class="space"></span><button class="primary" data-act="new-user">Nuevo usuario</button></div>
+    <div class="wrap"><table class="tabla"><thead><tr><th>Usuario</th><th>Rol</th><th>Activo</th><th>Empresas</th></tr></thead>
+    <tbody>${filas}</tbody></table></div>
+    <p class="hint">El acceso se da compartiendo la carpeta de cada empresa en Google Drive (Gestor = editor, Consulta = lector). Solo puede dar acceso a las empresas que ha creado usted. Quitar la marca «Activo» retira el acceso. Mientras la aplicación esté en prueba, añada además cada correo en <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer">Google Cloud → Público → Usuarios de prueba</a>.</p>`;
+}
+// ---------- Formularios ----------
+function fieldHtml(f) {
+  const v = esc(f.value ?? '');
+  if (f.type === 'select') return `<label>${f.label}<select name="${f.name}">${opts(f.options, f.value)}</select></label>`;
+  if (f.type === 'textarea') return `<label>${f.label}<textarea name="${f.name}" rows="3">${v}</textarea></label>`;
+  if (f.type === 'file') return `<label>${f.label}<input name="${f.name}" type="file"></label>`;
+  if (f.type === 'checks') return `<div><b>${f.label}</b><div class="checks">${f.options.map(([id, l]) =>
+    `<label><input type="checkbox" name="${f.name}" value="${id}"${(f.value || []).includes(id) ? ' checked' : ''}>${esc(l)}</label>`).join('')}</div></div>`;
+  return `<label>${f.label}<input name="${f.name}" type="${f.type || 'text'}" value="${v}"${f.required ? ' required' : ''}${f.minlength ? ` minlength="${f.minlength}"` : ''}${f.step ? ` step="${f.step}"` : ''}></label>`;
+}
+
+function openForm(title, fields, onSubmit) {
+  const d = document.createElement('dialog');
+  d.innerHTML = `<form class="form"><h3>${esc(title)}</h3>${fields.map(fieldHtml).join('')}
+    <p class="err"></p><div class="row"><button type="button" class="ghost" data-x>Cancelar</button><button class="primary">Guardar</button></div></form>`;
+  document.body.append(d);
+  const form = d.querySelector('form');
+  const err = d.querySelector('.err');
+  d.querySelector('[data-x]').onclick = () => d.close();
+  d.onclose = () => d.remove();
+  form.onsubmit = async (ev) => {
     ev.preventDefault();
-    const f = ev.target;
-    if (f.id === 'form-asiento') guardarAsiento();
-    else if (f.id === 'form-documentos') {
-      const ficheros = [...f.elements.ficheros.files];
-      if (!ficheros.length) { avisar('Elija al menos un fichero.', true); return; }
-      subirDocumentos(ficheros, f.elements.descripcion.value.trim());
-    }
-    else if (f.id === 'form-usuario') darAcceso(f);
-    else if (f.id === 'form-empresa') nuevaEmpresa(f);
-    else if (f.id === 'form-cuenta' && puedeEditar()) {
-      const codigo = f.elements.codigo.value.trim(), nombre = f.elements.nombre.value.trim();
-      if (!/^\d{3,12}$/.test(codigo) || !nombre) { avisar('Indique un código de 3 a 12 cifras y un nombre.', true); return; }
-      const c = empresa().cuentas.find(x => x.codigo === codigo);
-      if (c) c.nombre = nombre; else empresa().cuentas.push({ codigo, nombre });
-      guardar(); pintar(); avisar('Cuenta guardada.');
-    }
-  });
+    const fd = new FormData(form);
+    const v = {};
+    fields.forEach((f) => { v[f.name] = f.type === 'checks' ? fd.getAll(f.name)
+      : f.type === 'file' ? fd.get(f.name) : (fd.get(f.name) ?? '').toString().trim(); });
+    err.textContent = '';
+    const msg = await onSubmit(v);
+    if (msg) err.textContent = msg; else d.close();
+  };
+  d.showModal();
+}
 
-  document.addEventListener('visibilitychange', comprobarCambios);
-  window.addEventListener('beforeunload', ev => {
-    if (pendiente || guardando || subiendo || ocupado) { ev.preventDefault(); ev.returnValue = ''; }
-  });
+const empOpts = () => Object.fromEntries(S.empresas.map((e) => [e.id, e.nombre]));
+const nul = (s) => (s === '' ? null : s);
 
-  pintar();
+function formEmpresa(e = {}) {
+  openForm(e.id ? 'Editar empresa' : 'Nueva empresa', [
+    { name: 'nombre', label: 'Nombre', value: e.nombre, required: true },
+    { name: 'cif', label: 'CIF', value: e.cif },
+    { name: 'siglas', label: 'Siglas', value: e.siglas },
+    { name: 'tipo', label: 'Tipo de empresa', type: 'select', options: { '': '—', GE: 'GE', PYME: 'PYME' }, value: e.tipoBase ?? e.tipo ?? '' },
+    { name: 'notas', label: 'Notas', type: 'textarea', value: e.notas },
+  ], async (v) => {
+    const datos = { nombre: v.nombre, cif: nul(v.cif), siglas: nul(v.siglas.toUpperCase()), tipo: nul(v.tipo), notas: nul(v.notas) };
+    const q = e.id ? db.from('empresas').update(datos).eq('id', e.id) : db.from('empresas').insert(datos);
+    const { error } = await q;
+    if (error) return error.message;
+    await cargar(); render();
+  });
+}
+
+function formObligacion(o = {}) {
+  openForm(o.id ? 'Editar obligación' : 'Nueva obligación', [
+    { name: 'empresa_id', label: 'Empresa', type: 'select', options: empOpts(), value: o.empresa_id || S.sel },
+    { name: 'area', label: 'Área', type: 'select', options: AREAS, value: o.area },
+    { name: 'nombre', label: 'Obligación (p. ej. Modelo 303, TC1, Cierre mensual)', value: o.nombre, required: true },
+    { name: 'periodo', label: 'Periodo (p. ej. 2026-T1)', value: o.periodo },
+    { name: 'vencimiento', label: 'Vencimiento', type: 'date', value: o.vencimiento },
+    { name: 'estado', label: 'Estado', type: 'select', options: ESTADOS, value: o.estado },
+    { name: 'notas', label: 'Notas', type: 'textarea', value: o.notas },
+  ], async (v) => {
+    const datos = { empresa_id: v.empresa_id, area: v.area, nombre: v.nombre, periodo: nul(v.periodo),
+      vencimiento: nul(v.vencimiento), estado: v.estado, notas: nul(v.notas) };
+    const q = o.id ? db.from('obligaciones').update(datos).eq('id', o.id) : db.from('obligaciones').insert(datos);
+    const { error } = await q;
+    if (error) return error.message;
+    await cargar(); render();
+  });
+}
+
+const ROLES_ALTA = { gestor: 'Gestor', consulta: 'Consulta' };
+function formUsuario() {
+  openForm('Nuevo usuario', [
+    { name: 'email', label: 'Correo de Google', type: 'email', required: true },
+    { name: 'rol', label: 'Rol', type: 'select', options: ROLES_ALTA, value: 'consulta' },
+    { name: 'ids', label: 'Empresas a las que tendrá acceso', type: 'checks', options: S.empresas.map((e) => [e.id, e.nombre]), value: [] },
+  ], async (v) => {
+    if (!v.ids.length) return 'Marque al menos una empresa.';
+    const { error } = await db.usuarios.asignar(v.email, v.ids, v.rol);
+    if (error) return error.message;
+    await cargar(); render();
+  });
+}
+
+function formAsignar(uid) {
+  const u = S.usuarios.find((x) => x.id === uid);
+  openForm(`Empresas de ${u.nombre || u.email}`, [
+    { name: 'ids', label: 'Empresas a las que tiene acceso', type: 'checks',
+      options: S.empresas.map((e) => [e.id, e.nombre]),
+      value: S.asign.filter((a) => a.user_id === uid).map((a) => a.empresa_id) },
+  ], async (v) => {
+    const { error } = await db.usuarios.asignar(uid, v.ids, u.rol);
+    if (error) return error.message;
+    await cargar(); render();
+  });
+}
+// ---------- Conciliaciones (grupo 47, 465, 640, 642) ----------
+const PERIODOS = {
+  '1T': '1T', '2T': '2T', '3T': '3T', '4T': '4T', Anual: 'Anual',
+  ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => {
+    const m = String(i + 1).padStart(2, '0');
+    return [m, 'Mes ' + m];
+  })),
+};
+const PLANTILLAS = [
+  ['4700', 'HP deudora por IVA', 'Modelo 303 (a devolver / compensar)'],
+  ['4750', 'HP acreedora por IVA', 'Modelo 303 (a ingresar)'],
+  ['472', 'HP IVA soportado', 'Libro registro IVA soportado'],
+  ['477', 'HP IVA repercutido', 'Libro registro IVA repercutido'],
+  ['4751', 'HP acreedora por retenciones practicadas', 'Modelos 111 / 115 / 123'],
+  ['4752', 'HP acreedora por Impuesto sobre Sociedades', 'Modelo 200 / 202'],
+  ['473', 'HP retenciones y pagos a cuenta', 'Modelo 200'],
+  ['474', 'Activos / pasivos por impuesto diferido', 'Cálculo fiscal'],
+  ['476', 'Organismos de la Seguridad Social acreedores', 'RLC / RNT (Seguros Sociales)'],
+  ['465', 'Remuneraciones pendientes de pago', 'Nóminas (líquido a percibir)'],
+  ['640', 'Sueldos y salarios', 'Resumen de nóminas / Modelo 190'],
+  ['642', 'Seguridad Social a cargo de la empresa', 'RLC / RNT (cuota empresa)'],
+];
+const eur = (n) => new Intl.NumberFormat('es-ES', { useGrouping: 'always', style: 'currency', currency: 'EUR' }).format(n ?? 0);
+const estadoConc = (c) => (Math.abs(c.diferencia) < 0.005 ? 'Cuadra' : c.justificada ? 'Justificada' : 'Descuadre');
+const pad = (n) => String(n).padStart(2, '0');
+
+// cuentas: prefijos de cuenta a mostrar (p. ej. ['4751']); sin argumento, todas.
+function vistaConciliaciones(cuentas) {
+  const f = { empresa: S.sel };
+  if (!f.empresa) return '<p class="vacio">Elija una empresa en el desplegable de la izquierda para ver sus conciliaciones.</p>';
+  const lista = S.conciliaciones
+    .filter((c) => c.empresa_id === f.empresa && c.ejercicio === Number(S.ejercicio)
+      && (!S.periodo || c.periodo === S.periodo || c.periodo === 'Anual')
+      && (!cuentas || cuentas.some((p) => c.cuenta.startsWith(p))))
+    .sort((a, b) => a.cuenta.localeCompare(b.cuenta) || a.periodo.localeCompare(b.periodo));
+  const desc = lista.filter((c) => estadoConc(c) === 'Descuadre').length;
+  const filas = lista.map((c) => {
+    const est = estadoConc(c);
+    return `<tr class="${est === 'Descuadre' ? 'vencida' : est === 'Cuadra' ? 'fila-ok' : ''}">
+      <td>${esc(c.periodo)}</td><td><b>${esc(c.cuenta)}</b></td>
+      <td>${esc(c.concepto)}<br><small>${esc(c.fuente)}${c.notas ? ' · ' + esc(c.notas) : ''}</small></td>
+      <td class="num">${eur(c.saldo_contable)}</td><td class="num">${eur(c.importe_oficial)}</td>
+      <td class="num">${eur(c.diferencia)}</td>
+      <td>${est === 'Cuadra' ? '<span class="ok">✔ Cuadra</span>' : est}</td>
+      <td class="acciones">${puedeEditar()
+        ? `<button class="small" data-act="edit-conc" data-id="${c.id}">Editar</button>
+           <button class="small danger" data-act="del-conc" data-id="${c.id}">Borrar</button>` : ''}</td></tr>`;
+  }).join('');
+  return `<div class="bar">
+    <span class="space"></span>
+    ${lista.length ? `<span class="chip">${desc ? desc + ' con descuadre' : 'Todo cuadra'}</span>` : ''}
+    ${puedeEditar() && f.empresa ? '<button class="primary" data-act="new-conc">Nueva conciliación</button>' : ''}</div>
+    ${lista.length ? `<div class="wrap"><table class="tabla"><thead><tr><th>Periodo</th><th>Cuenta</th><th>Concepto</th>
+      <th class="num">Saldo contable</th><th class="num">Importe oficial</th><th class="num">Diferencia</th><th>Estado</th><th></th></tr></thead>
+      <tbody>${filas}</tbody></table></div>`
+      : '<p class="vacio">No hay conciliaciones para esta empresa y ejercicio.</p>'}`;
+}
+
+function formConciliacion(c = {}) {
+  const plantillas = { '': 'Personalizada' };
+  PLANTILLAS.forEach((p, i) => { plantillas['p' + i] = `${p[0]} · ${p[1]}`; });
+  openForm(c.id ? 'Editar conciliación' : 'Nueva conciliación', [
+    { name: 'plantilla', label: 'Cuenta (plantilla)', type: 'select', options: plantillas, value: '' },
+    { name: 'periodo', label: 'Periodo', type: 'select', options: PERIODOS, value: c.periodo },
+    { name: 'cuenta', label: 'Cuenta (si es personalizada)', value: c.cuenta },
+    { name: 'concepto', label: 'Concepto (si es personalizada)', value: c.concepto },
+    { name: 'fuente', label: 'Documento oficial', value: c.fuente },
+    { name: 'saldo', label: 'Saldo contable (€)', type: 'number', step: '0.01', value: c.saldo_contable ?? 0 },
+    { name: 'oficial', label: 'Importe del documento oficial (€)', type: 'number', step: '0.01', value: c.importe_oficial ?? 0 },
+    { name: 'justificada', label: 'Diferencia justificada', type: 'select',
+      options: { no: 'No', si: 'Sí (explicada en notas)' }, value: c.justificada ? 'si' : 'no' },
+    { name: 'notas', label: 'Notas', type: 'textarea', value: c.notas },
+  ], async (v) => {
+    const p = v.plantilla ? PLANTILLAS[Number(v.plantilla.slice(1))] : null;
+    const cuenta = v.cuenta || p?.[0];
+    const concepto = v.concepto || p?.[1];
+    if (!cuenta || !concepto) return 'Elija una plantilla o indique cuenta y concepto.';
+    const datos = {
+      empresa_id: c.empresa_id || S.sel, ejercicio: c.ejercicio ?? Number(S.ejercicio), periodo: v.periodo,
+      cuenta, concepto, fuente: nul(v.fuente || p?.[2] || ''),
+      saldo_contable: parseFloat(v.saldo) || 0, importe_oficial: parseFloat(v.oficial) || 0,
+      justificada: v.justificada === 'si', notas: nul(v.notas),
+    };
+    const q = c.id ? db.from('conciliaciones').update(datos).eq('id', c.id) : db.from('conciliaciones').insert(datos);
+    const { error } = await q;
+    if (error) return error.message;
+    await cargar(); render();
+  });
+}
+
+// Fechas orientativas para año natural; no ajusta fines de semana ni festivos. Revisar.
+function calendarioEstandar(ej) {
+  const y1 = ej + 1;
+  const o = [];
+  for (const [p, d] of [['1T', `${ej}-04-20`], ['2T', `${ej}-07-20`], ['3T', `${ej}-10-20`], ['4T', `${y1}-01-20`]]) {
+    o.push(['fiscal', 'Modelo 303 IVA', `${ej}-${p}`, p === '4T' ? `${y1}-01-30` : d]);
+    o.push(['fiscal', 'Modelo 111 Retenciones trabajo y profesionales', `${ej}-${p}`, d]);
+    o.push(['fiscal', 'Modelo 115 Retenciones alquileres', `${ej}-${p}`, d]);
+  }
+  o.push(
+    ['fiscal', 'Modelo 190 Resumen anual retenciones', `${ej}`, `${y1}-01-31`],
+    ['fiscal', 'Modelo 390 Resumen anual IVA', `${ej}`, `${y1}-01-30`],
+    ['fiscal', 'Modelo 347 Operaciones con terceros', `${ej}`, `${y1}-02-28`],
+    ['fiscal', 'Modelo 200 Impuesto sobre Sociedades', `${ej}`, `${y1}-07-25`],
+    ['contable', 'Formulación de cuentas anuales', `${ej}`, `${y1}-03-31`],
+    ['contable', 'Aprobación de cuentas por la Junta', `${ej}`, `${y1}-06-30`],
+    ['mercantil', 'Legalización de libros contables', `${ej}`, `${y1}-04-30`],
+    ['mercantil', 'Depósito de cuentas anuales en el Registro Mercantil', `${ej}`, `${y1}-07-30`],
+  );
+  for (let m = 1; m <= 12; m++) {
+    o.push(['laboral', 'Seguros Sociales (RLC/RNT)', `${ej}-${pad(m)}`, `${ej}-${pad(m)}-${pad(new Date(ej, m, 0).getDate())}`]);
+  }
+  return o;
+}
+
+function formCalendario() {
+  openForm('Calendario estándar de obligaciones', [
+    { name: 'empresa_id', label: 'Empresa', type: 'select', options: empOpts(), value: S.sel },
+    { name: 'ejercicio', label: 'Ejercicio (año natural)', type: 'number', value: S.ejercicio, required: true },
+  ], async (v) => {
+    const ej = parseInt(v.ejercicio, 10);
+    if (!ej) return 'Ejercicio no válido.';
+    const existentes = new Set(S.obligaciones.filter((o) => o.empresa_id === v.empresa_id).map((o) => `${o.nombre}|${o.periodo}`));
+    const filas = calendarioEstandar(ej)
+      .filter(([, nombre, periodo]) => !existentes.has(`${nombre}|${periodo}`))
+      .map(([area, nombre, periodo, vencimiento]) => ({ empresa_id: v.empresa_id, area, nombre, periodo, vencimiento, estado: 'pendiente' }));
+    if (!filas.length) return 'Ese calendario ya existe para la empresa.';
+    const { error } = await db.from('obligaciones').insert(filas);
+    if (error) return error.message;
+    await cargar(); render();
+  });
+}
+
+// Bloques 1 y 2 (ver modulos.js): se añaden a las pestañas ya definidas.
+const M = crearModulos({ db, S, esc, opts, openForm, fmt, render, cargar, eur, empNombre, PERIODOS, logoHtml, idxEmp, nombreEmp });
+Object.assign(TABS, M.tabs);
+Object.assign(TABS, crearCopia({ db, S, esc, render }).tabs); // Copia de seguridad (bloque 11): pestaña nueva, solo administradores
+Object.assign(TABS, crearTareas({ esc, render }).tabs); // Tareas programadas (bloque 11): pestaña nueva, solo administradores
+// Explicaciones por línea (💬) en las conciliaciones y dossier PDF con todas ellas
+activarSubrayadoManual({ S, db }); // artículos de la ley en columnas y subrayado propio
+Object.assign(TABS, crearExplicaciones({ S, db, esc, render, root, TABS, conc: CONC_TABS, dossierTabs: () => [...GRUPOS.find((g) => g[0].startsWith('8.'))[1].filter((id) => id !== 'explic'), 'chklib', 'vies', 'camblib', 'plazoded', 'devol'], puede: puedeEditar, esAdmin }).tabs);
+Object.assign(TABS, crearReglas({ S, db, esc, render, empresa: () => S.empresas.find((e) => e.id === S.sel), puede: puedeEditar, tituloTab: (id) => TABS[id]?.[0] ?? id, esConciliacion: (id) => CONC_TABS.has(id) }).tabs);
+Object.assign(TABS, crearHistorial({ db, S, esc, render, empNombre }).tabs); // Historial de cambios (bloque 11): pestaña nueva, solo administradores
+
+// Buscador de pestañas (Ctrl+K)
+function paleta() {
+  const d = document.createElement('dialog');
+  d.innerHTML = '<form class="form"><h3>Buscar pestaña</h3><input id="q" placeholder="p. ej. IBI, 111, socios…" autocomplete="off"><div class="pal"></div></form>';
+  document.body.append(d);
+  const q = d.querySelector('#q'), lista = d.querySelector('.pal');
+  const sinAcento = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const pinta = () => {
+    const f = sinAcento(q.value);
+    const r = Object.entries(TABS).filter(([id, t]) => (!t[3] || esAdmin()) && (!f || sinAcento(`${t[0]} ${t[1]} ${id}`).includes(f))).slice(0, 12);
+    lista.innerHTML = r.map(([id, t]) => `<button type="button" class="pal-op" data-ir="${id}"><b>${esc(t[0])}</b><small>${esc(t[1])}</small></button>`).join('')
+      || '<p class="vacio">Sin resultados</p>';
+  };
+  const ir = (id) => { S.tab = id; S.grp = -1; d.close(); render(); };
+  q.oninput = pinta;
+  lista.onclick = (ev) => { const b = ev.target.closest('[data-ir]'); if (b) ir(b.dataset.ir); };
+  q.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); const b = lista.querySelector('[data-ir]'); if (b) ir(b.dataset.ir); } };
+  d.onclose = () => d.remove();
+  d.querySelector('form').onsubmit = (ev) => ev.preventDefault();
+  pinta(); d.showModal(); q.focus();
+}
+document.addEventListener('keydown', (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k' && S.perfil?.activo) { ev.preventDefault(); paleta(); }
+});
+
+// ---------- Eventos ----------
+root.addEventListener('click', (ev) => {
+  const fuera = (S.menu && !ev.target.closest('.sel')) || (S.grp >= 0 && !menuNuevo() && !ev.target.closest('.tabs-wrap, .bl-wrap'));
+  if (fuera) { S.menu = false; if (!ev.target.closest('.tabs-wrap, .bl-wrap') && !menuNuevo()) S.grp = -1; render(); }
+  const dz = ev.target.closest('.dropzone');
+  if (dz && ev.target.tagName !== 'INPUT') return void dz.querySelector('input').click();
+  const filaEsc = ev.target.closest('tr[data-act="m-rg-escsel"]'); // lista de escrituras: un clic en la fila elige esa escritura (el visor y los datos pasan a ser los suyos)
+  if (filaEsc && !ev.target.closest('button,input,select,textarea,a')) return void M.accion(filaEsc.dataset);
+  if (ev.target.closest('.logo-aside')) { S.tab = 'ini'; S.grp = -1; return render(); }
+  const ds = ev.target.closest('[data-duasel]');
+  if (ds && !ev.target.closest('button,input,select')) return void M.duaSeleccionar(ds.dataset.duasel, ev.detail);
+  const ir = ev.target.closest('[data-ir]');
+  if (ir && !ev.target.closest('button')) { S.tab = ir.dataset.ir; S.grp = -1; return render(); }
+  const t = ev.target.closest('button');
+  if (!t) return;
+  if (t.dataset.talin !== undefined) { // alineación del texto de las píldoras del bloque abierto
+    const gs = gruposVisibles(), g = gs.find((x) => x.i === S.grp) ?? gs.find((x) => x.ids.includes(S.tab));
+    if (g) { (TP[g.i] ??= {}).a = t.dataset.talin; tpGuarda(); render(); }
+    return;
+  }
+  if (t.dataset.zoom === 'ancho' || t.dataset.zoom === 'pantalla') { // ajustar a pantalla (si ya estaba puesto, se quita)
+    if (S.ajustes[S.tab] === t.dataset.zoom) { delete S.ajustes[S.tab]; delete S.zAuto[S.tab]; } else S.ajustes[S.tab] = t.dataset.zoom;
+    try { localStorage.setItem('zoom-ajuste', JSON.stringify(S.ajustes)); } catch { /* sin almacenamiento */ }
+    return render();
+  }
+  if (t.dataset.zoom !== undefined) {
+    if (S.ajustes[S.tab]) { delete S.ajustes[S.tab]; delete S.zAuto[S.tab]; try { localStorage.setItem('zoom-ajuste', JSON.stringify(S.ajustes)); } catch { /* sin almacenamiento */ } } // tocar − / + / % quita el ajuste automático
+    const z = t.dataset.zoom === '0' ? 1 : zoomDe() + (t.dataset.zoom === '+' ? 0.1 : -0.1), v = Math.min(2, Math.max(0.5, Math.round(z * 10) / 10));
+    if (v === 1) delete S.zooms[S.tab]; else S.zooms[S.tab] = v;
+    try { localStorage.setItem('zoom-pestanas', JSON.stringify(S.zooms)); } catch { /* sin almacenamiento */ }
+    return render();
+  }
+  if (t.dataset.forma !== undefined) {
+    const [k, op] = [t.dataset.forma[0], t.dataset.forma.slice(1)], f = { ...formaDe() };
+    if (k === 'w') f.w = op === '0' ? 1200 : f.w + (op === '+' ? 100 : -100); else f.t = op === '0' ? 1 : Math.round((f.t + (op === '+' ? 0.1 : -0.1)) * 10) / 10;
+    if (f.w === 1200 && f.t === 1 && !f.c1 && !f.c2 && !f.c3) delete S.formas[S.tab]; else S.formas[S.tab] = f;
+    try { localStorage.setItem('forma-modelos', JSON.stringify(S.formas)); } catch { /* sin almacenamiento */ }
+    return render();
+  }
+  if (t.dataset.act === 'menu') { S.menu = !S.menu; return render(); }
+  if (t.dataset.sel !== undefined) { S.sel = t.dataset.sel; S.menu = false; return render(); }
+  if (t.dataset.grp !== undefined) { S.grp = Number(t.dataset.grp); return refrescarTabs(); }
+  if (t.id === 'out') { limpiarCache(); try { localStorage.removeItem('cg-cache-uid'); } catch { /* sin almacenamiento */ } return void db.auth.signOut(); }
+  if (t.dataset.tab) { S.tab = t.dataset.tab; S.grp = -1; return render(); }
+  if (t.dataset.act?.startsWith('m-')) return void M.accion(t.dataset);
+  const id = t.dataset.id;
+  const acciones = {
+    'new-emp': () => formEmpresa(),
+    'edit-emp': () => formEmpresa(S.empresas.find((e) => e.id === id)),
+    'emp-logodel': () => { const e = S.empresas.find((x) => x.id === id); const { logo, ...resto } = e?.datos ?? {}; return e && guardarEmpDatos(e, resto); },
+    'del-emp': () => confirm('¿Borrar la empresa y TODAS sus obligaciones?') && run(db.from('empresas').delete().eq('id', id)),
+    'new-obl': () => formObligacion({ area: AREA_TAB[S.tab] }),
+    'edit-obl': () => formObligacion(S.obligaciones.find((o) => o.id === id)),
+    'del-obl': () => confirm('¿Borrar la obligación?') && run(db.from('obligaciones').delete().eq('id', id)),
+    calendario: () => formCalendario(),
+    inicio: () => { S.tab = 'ini'; S.grp = -1; render(); },
+    buscar: () => paleta(),
+    'new-conc': () => formConciliacion({ periodo: S.periodo || '1T' }),
+    'edit-conc': () => formConciliacion(S.conciliaciones.find((c) => c.id === id)),
+    'del-conc': () => confirm('¿Borrar la conciliación?') && run(db.from('conciliaciones').delete().eq('id', id)),
+    'new-user': () => formUsuario(),
+    asig: () => formAsignar(id),
+  };
+  acciones[t.dataset.act]?.();
+});
+
+// Medidor de subida (botonera izquierda, encima del usuario): % de archivos ya procesados, en tiempo real.
+// Se envuelve la lista de archivos: cada vez que el proceso pasa al siguiente archivo, el anterior cuenta como hecho.
+const PROG = { total: 0, hecho: 0, activo: false, n: 0 };
+function progHtml() {
+  if (!PROG.activo) return '';
+  const pc = PROG.total ? Math.round((PROG.hecho / PROG.total) * 100) : 100;
+  return `<div class="prog-t">${PROG.hecho >= PROG.total ? '✔ Archivos procesados' : `Procesando ${Math.min(PROG.hecho + 1, PROG.total)} de ${PROG.total}`} · <b>${pc} %</b></div><div class="prog-b"><i style="width:${pc}%"></i></div>`;
+}
+const pintarProg = () => { const el = document.getElementById('progSub'); if (el) el.innerHTML = progHtml(); };
+async function conProgreso(fn, files) {
+  const base = [...files], arr = [...base], n = ++PROG.n;
+  PROG.total = base.length; PROG.hecho = 0; PROG.activo = true; pintarProg();
+  const it = function* () { for (const f of base) { yield f; PROG.hecho++; pintarProg(); } };
+  arr[Symbol.iterator] = it;
+  arr.entries = function* () { let k = 0; for (const f of it()) yield [k++, f]; };
+  try { return await fn(arr); } finally { PROG.hecho = PROG.total; pintarProg(); setTimeout(() => { if (PROG.n === n) { PROG.activo = false; pintarProg(); } }, 3000); }
+}
+
+root.addEventListener('change', (ev) => {
+  const t = ev.target;
+  if (t.dataset?.letra !== undefined) { try { localStorage.setItem('imp-letra', t.dataset.letra); } catch { /* sin almacenamiento */ } aplicarLetra(); return render(); }
+  if (t.dataset?.vista !== undefined) { try { localStorage.setItem('imp-vista', t.dataset.vista); } catch { /* sin almacenamiento */ } S.grp = -1; return render(); }
+  if (t.id === 'carpetaIn') { const fs = [...t.files]; t.value = ''; return void conProgreso(M.cargarPdfs, fs); }
+  if (t.dataset.fc) return void M.setFc(t.dataset.fc, t.value);
+  if (t.dataset.prs) return void M.guardarPrs(t.dataset.prs, t.value);
+  if (t.dataset.nom) return void M.guardarNom(t.dataset.nom, t.value);
+  if (t.dataset.cta) return void M.cta(t.dataset.cta, t.dataset.id, t.type === 'checkbox' ? (t.dataset.v ? (t.checked ? t.dataset.v : '') : (t.checked ? '1' : '0')) : t.value);
+  if (t.dataset.siifil) return void M.siiFiltro(t.dataset.siifil, t.value);
+  if (t.dataset.siitodos) return void M.siiTodosSet(t.dataset.siitodos, t.checked);
+  if (t.dataset.fce) return void M.editarFc(t.dataset.fce, t.value);
+  if (t.dataset.fcnv) return void M.fcNvCampo(t.dataset.fcnv, t.value);
+  if (t.dataset.sie) return void M.editarSii(t.dataset.sie, t.value);
+  if (t.dataset.csscta !== undefined) return void M.setCssCta(t.value);
+  if (t.dataset.duames !== undefined) return void M.setDuaMes(t.value);
+  if (t.dataset.duaanio !== undefined) return void M.setDuaAnio(t.value);
+  if (t.dataset.duacampo) return void M.duaCampo(t.dataset.duacampo, t.value);
+  if (t.dataset.ilver !== undefined) return void M.setIlVer(t.value);
+  if (t.dataset.il) return void M.guardarIl(t.dataset.il, t.value);
+  if (t.dataset.lt) return void M.setLt(t.dataset.lt, t.checked);
+  if (t.dataset.nomasiento !== undefined) return void M.guardarNomAsiento(t.value);
+  if (t.dataset.nomasmes !== undefined) return void M.setNomAsMes(t.value);
+  if (t.dataset.calanio !== undefined) return void M.calSetAnio(t.value);
+  if (t.dataset.ltmodo) return void M.setLtModo(t.dataset.ltmodo, t.value);
+  if (t.dataset.ltfreq) return void M.setLtFreq(t.dataset.ltfreq, t.value);
+  if (t.dataset.pgmes !== undefined) return void M.setPgMes(t.value);
+  if (t.dataset.pgman) return void M.setPgMan(t.dataset.pgman, t.value);
+  if (t.dataset.pgest) return void M.setPgEst(t.dataset.pgest, t.value);
+  if (t.dataset.calfemp !== undefined) return void M.setCalEmp(t.checked);
+  if (t.dataset.ntver !== undefined) return void M.setNtVer(t.value);
+  if (t.dataset.nt) return void M.guardarNt(t.dataset.nt, t.value);
+  if (t.dataset.cmgmod !== undefined) return void M.setCmgMod(t.value);
+  if (t.dataset.liqver !== undefined) return void M.setLiqVer(t.value);
+  if (t.dataset.d365auto !== undefined) return void M.d365Auto(t.checked);
+  if (t.dataset.d365liq !== undefined) return void M.toggleLiqIva(t.dataset.d365liq);
+  if (t.dataset.empf) return void guardarEmpCampo(t.dataset.empf, t.value);
+  if (t.dataset.emplogo) { const f = t.files[0]; t.value = ''; return void subirLogo(t.dataset.emplogo, f); }
+  if (t.dataset.asib) return void M.asiCampo(t.dataset.asib, t.value);
+  if (t.dataset.asip) return void M.asiPrevCampo(t.dataset.asip, t.value);
+  if (t.dataset.retclave) return void M.guardarRetClave(t.dataset.retclave, t.value);
+  if (t.dataset.prsver !== undefined) return void M.setPrsVer(t.value);
+  if (t.dataset.man) return void M.guardarMan303(t.dataset.man, t.value);
+  if (t.dataset.iban !== undefined) return void M.guardarIban(t.value);
+  if (t.dataset.rectif !== undefined) return void M.setRectif(t.checked);
+  if (t.dataset.dzkind) { const fs = [...t.files]; t.value = ''; return void conProgreso((a) => M.subirComo(t.dataset.dzkind, a), fs); }
+  if (t.id === 'aeatIn') { const fs = [...t.files]; t.value = ''; return void conProgreso(M.cargarPdfs, fs); }
+  if (t.id === 'archIn') { const fs = [...t.files]; t.value = ''; return void conProgreso(M.subirArchivos, fs); }
+  if (t.dataset.glob) {
+    S[t.dataset.glob] = t.dataset.glob === 'ejercicio' ? (parseInt(t.value, 10) || S.ejercicio) : t.value;
+    return render();
+  }
+  if (t.dataset.filtro) { S.filtro[t.dataset.filtro] = t.value; return render(); }
+  if (t.dataset.estado) return void run(db.from('obligaciones').update({ estado: t.value }).eq('id', t.dataset.estado));
+  if (t.dataset.rol) return void run(db.from('profiles').update({ rol: t.value }).eq('id', t.dataset.rol));
+  if (t.dataset.activo) return void run(db.from('profiles').update({ activo: t.checked }).eq('id', t.dataset.activo));
+});
+
+// Buscador de facturas: filtra mientras se escribe
+let tFq;
+root.addEventListener('input', (ev) => {
+  if (ev.target.dataset.fqf !== undefined) { const k = ev.target.dataset.fqf, v = ev.target.value; clearTimeout(tFq); tFq = setTimeout(() => M.buscarFcCampo(k, v), 250); return; }
+  if (ev.target.dataset.fq === undefined) return;
+  const v = ev.target.value;
+  clearTimeout(tFq);
+  tFq = setTimeout(() => M.buscarFc(v), 200); // con miles de filas, se espera a que pares de escribir
+});
+
+// Soltar PDF sobre la franja punteada de datos censales
+// Menú de bloques: al pasar el ratón por un bloque se abre su panel (superpuesto, sin mover nada); al salir se cierra
+// Pestañas de la vista nueva: arrastrar el borde derecho cambia el ancho y el inferior el tamaño del texto, de todas las pestañas del bloque
+let tpArr = null, tpUlt = 0;
+root.addEventListener('mousedown', (ev) => {
+  const h = ev.target.closest?.('[data-tprz]'); if (!h) return;
+  ev.preventDefault(); const el = h.closest('.tpills'), i = Number(el.dataset.g), c = tpCfg(i);
+  tpArr = { i, k: h.dataset.tprz, x: ev.clientX, y: ev.clientY, w: c.w ?? h.closest('.tpill').offsetWidth, t: c.t, el };
+});
+document.addEventListener('mousemove', (ev) => {
+  if (!tpArr) return;
+  const a = tpArr, c = (TP[a.i] ??= {});
+  if (a.k === 'w') c.w = Math.round(Math.min(560, Math.max(110, a.w + ev.clientX - a.x)));
+  else c.t = Math.round(Math.min(2.4, Math.max(0.7, a.t + (ev.clientY - a.y) / 120)) * 100) / 100;
+  if (a.k === 'w') { a.el.classList.add('fijo'); a.el.style.setProperty('--pw', `${tpCfg(a.i).w}px`); }
+  a.el.style.setProperty('--pt', tpCfg(a.i).t);
+});
+document.addEventListener('mouseup', () => { if (!tpArr) return; tpArr = null; tpUlt = Date.now(); tpGuarda(); alinearPanel(); });
+root.addEventListener('click', (ev) => { if (ev.target.closest?.('[data-tprz]') || Date.now() - tpUlt < 350) { ev.stopImmediatePropagation(); ev.preventDefault(); } }, true); // soltar tras arrastrar no abre la pestaña
+root.addEventListener('dblclick', (ev) => {
+  const h = ev.target.closest?.('[data-tprz]'); if (!h) return;
+  const i = Number(h.closest('.tpills').dataset.g); if (TP[i]) { delete TP[i][h.dataset.tprz]; tpGuarda(); } refrescarTabs();
+});
+// Vista de siempre: al pasar el ratón por un bloque se abre su panel; en la vista nueva (píldoras a la izquierda) solo se abre al pulsar
+let cierraGrp;
+root.addEventListener('mouseover', (ev) => {
+  if (menuNuevo()) return;
+  const p = ev.target.closest?.('.gpill');
+  if (ev.target.closest?.('.tabs-wrap')) clearTimeout(cierraGrp);
+  if (p && S.grp !== Number(p.dataset.grp)) { S.grp = Number(p.dataset.grp); refrescarTabs(); }
+});
+root.addEventListener('mouseout', (ev) => {
+  if (menuNuevo() || S.grp < 0 || !ev.target.closest?.('.tabs-wrap') || ev.relatedTarget?.closest?.('.tabs-wrap')) return;
+  cierraGrp = setTimeout(() => { S.grp = -1; refrescarTabs(); }, 250);
+});
+// Ctrl+V sobre el recuadro de Entrada Información: captura de pantalla o texto copiado de Excel
+root.addEventListener('paste', (ev) => { if (ev.target.closest?.('[data-asipega]')) M.asiPegar(ev); });
+root.addEventListener('dragover', (ev) => { const dz = ev.target.closest('.dropzone'); if (dz) { ev.preventDefault(); dz.classList.add('over'); } });
+root.addEventListener('dragleave', (ev) => ev.target.closest?.('.dropzone')?.classList.remove('over'));
+root.addEventListener('drop', (ev) => {
+  const dz = ev.target.closest('.dropzone');
+  if (!dz) return;
+  ev.preventDefault();
+  const fs = [...ev.dataTransfer.files];
+  return void (dz.dataset.kind ? conProgreso((a) => M.subirComo(dz.dataset.kind, a), fs) : conProgreso(M.cargarPdfs, fs));
+});
+
+// Ancho de las columnas de casillas de los formularios de los modelos: se arrastra el borde derecho de la columna (en la separación entre casillas); doble clic = anchos originales
+const colForma = (ev) => {
+  const row = ev.target.closest?.('.f-row'); if (!row || row.classList.contains('l1')) return null;
+  for (const n of [1, 2, 3]) {
+    const c = row.querySelector(`:scope > .c${n}`); if (!c) continue;
+    const r = c.getBoundingClientRect(), sig = row.querySelector(`:scope > .c${n + 1}`), limite = sig ? sig.getBoundingClientRect().left : r.right + 16;
+    if (ev.clientX >= r.right - 3 && ev.clientX < limite && ev.clientX <= r.right + 16) return { row, n, c };
+  }
+  return null;
+};
+const escalaForma = (el) => { const s = document.createElement('div'); s.style.cssText = 'position:absolute;visibility:hidden;width:100px;height:1px'; el.appendChild(s); const z = s.getBoundingClientRect().width / 100; s.remove(); return Number.isFinite(z) && z > 0 ? z : 1; };
+root.addEventListener('mousemove', (ev) => { if (!document.body.classList.contains('fr-arrastrando')) document.body.classList.toggle('fr-borde', !!colForma(ev)); });
+root.addEventListener('mousedown', (ev) => {
+  if (ev.button !== 0) return;
+  const h = colForma(ev); if (!h) return;
+  ev.preventDefault();
+  const z = escalaForma(h.row), w0 = h.c.getBoundingClientRect().width / z, x0 = ev.clientX, caja = h.row.closest('.f303') ?? h.row, k = `c${h.n}`;
+  let w = Math.round(w0);
+  document.body.classList.add('fr-arrastrando');
+  const mover = (e) => { w = Math.max(70, Math.round(w0 + (e.clientX - x0) / z)); caja.style.setProperty(`--fc${h.n}`, `${w}px`); };
+  const soltar = () => {
+    document.removeEventListener('mousemove', mover); document.removeEventListener('mouseup', soltar);
+    document.body.classList.remove('fr-arrastrando', 'fr-borde');
+    S.formas[S.tab] = { ...formaDe(), [k]: w };
+    try { localStorage.setItem('forma-modelos', JSON.stringify(S.formas)); } catch { /* sin almacenamiento */ }
+  };
+  document.addEventListener('mousemove', mover); document.addEventListener('mouseup', soltar);
+});
+root.addEventListener('dblclick', (ev) => {
+  if (!colForma(ev)) return;
+  ev.preventDefault();
+  const f = { ...formaDe() }; delete f.c1; delete f.c2; delete f.c3;
+  if (f.w === 1200 && f.t === 1) delete S.formas[S.tab]; else S.formas[S.tab] = f;
+  try { localStorage.setItem('forma-modelos', JSON.stringify(S.formas)); } catch { /* sin almacenamiento */ }
+  root.querySelectorAll('.f303').forEach((b) => ['--fc1', '--fc2', '--fc3'].forEach((v) => b.style.removeProperty(v)));
+  render();
+});
+
+boot();
+
+// ---- Filtros de Emitidas/Recibidas: ancho ajustable arrastrando el borde derecho de cada campo (se recuerda en el navegador) ----
+(() => {
+  const BORDE = 9;
+  const enBorde = (e) => { const el = e.target?.closest?.('.fc-una [data-fw]'); if (!el) return null; const r = el.getBoundingClientRect(); return e.clientX >= r.right - BORDE && e.clientX <= r.right + 2 ? el : null; };
+  document.addEventListener('mousemove', (e) => { if (e.buttons) return; const el = e.target?.closest?.('.fc-una [data-fw]'); if (el) el.style.cursor = enBorde(e) ? 'col-resize' : ''; }, true);
+  document.addEventListener('mousedown', (e) => {
+    const el = enBorde(e); if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    const x0 = e.clientX, w0 = el.getBoundingClientRect().width;
+    const mueve = (m) => { const w = Math.max(40, Math.round(w0 + m.clientX - x0)); el.style.flex = 'none'; el.style.width = w + 'px'; };
+    const suelta = () => {
+      document.removeEventListener('mousemove', mueve, true); document.removeEventListener('mouseup', suelta, true);
+      try { const fw = JSON.parse(localStorage.getItem('fcw-v1') || '{}'); fw[el.dataset.fw] = Math.round(el.getBoundingClientRect().width); localStorage.setItem('fcw-v1', JSON.stringify(fw)); } catch { /* sin almacenamiento */ }
+    };
+    document.addEventListener('mousemove', mueve, true); document.addEventListener('mouseup', suelta, true);
+  }, true);
 })();
