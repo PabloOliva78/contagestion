@@ -158,6 +158,26 @@ test('copia local: solo se descarga lo que ha cambiado', async () => {
   assert.strictEqual(guardado.size, 0);
 });
 
+test('importar espera a que se vuelva a conectar si caduca la sesión', { timeout: 5000 }, async () => {
+  const f = crearFalso();
+  let db, cortes = 0;
+  db = crearNube({
+    fetch: f.fetch(ADMIN), motor: initSqlJs, espera: 5, reintento: 5,
+    pedirToken: async () => { f.caducado = false; return { token: 't', caduca: Date.now() + 60000 }; },
+    avisar: ({ error }) => {
+      if (error && error.code === 'sesion' && f.caducado) { cortes++; f.caducado = false; setTimeout(() => db.auth.signInWithGoogle(), 10); f.caducado = true; }
+    }
+  });
+  await db.auth.signInWithGoogle();
+  const archivos = Array.from({ length: 60 }, (_, i) => ({ path: `e-1/${i}.pdf`, blob: async () => { if (i === 30) f.caducado = true; return new Blob(['pdf' + i]); } }));
+  const r = await db.importar({ empresas: [{ id: 'e-1', nombre: 'Importada' }] }, archivos);
+  assert.ok(cortes > 0, 'se ha cortado la sesión');
+  assert.deepStrictEqual([r.hechas.archivos, r.avisos], [60, []]);
+  const otra = await entrar(f);
+  for (const i of [0, 30, 59]) assert.strictEqual(await (await bien(otra.storage.from('documentos').download(`e-1/${i}.pdf`))).text(), 'pdf' + i);
+  assert.strictEqual(f.ficheros.filter(x => x.name.endsWith('.pdf') && x.bytes).length, 60, 'sin duplicados');
+});
+
 test('borrar empresa e importar copia', async () => {
   const f = crearFalso(), { db, e } = await conEmpresa(f);
   await db.sincronizar();

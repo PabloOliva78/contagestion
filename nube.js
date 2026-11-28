@@ -111,7 +111,10 @@
       } catch (e) {
         throw fallo('No hay conexión con Google Drive.', 'red');
       }
-      if (r.status === 401) throw fallo('La sesión de Google ha caducado.', 'sesion');
+      if (r.status === 401) {
+        acceso = null;
+        throw fallo('La sesión de Google ha caducado.', 'sesion');
+      }
       if (r.status === 404) throw fallo('El fichero ya no está en Google Drive o no tiene acceso.', 'noexiste');
       if (!r.ok) {
         let detalle = '';
@@ -792,18 +795,55 @@
         }
       }
       progreso('Guardando en Drive…');
-      await sincronizar();
-      if (errorSubida) throw errorSubida;
-      for (let i = 0; i < archivos.length; i++) {
-        progreso(`Documentos: ${i + 1} de ${archivos.length}`);
-        if (empresas.has(archivos[i].path.split('/')[0]) && archivo(archivos[i].path)) continue;
-        const r = await almacen.upload(archivos[i].path, await archivos[i].blob());
-        if (r.error) { if (r.error.code === 'sesion') throw fallo(r.error.message, 'sesion'); avisos.push(archivos[i].path + ': ' + r.error.message); } else hechas.archivos++;
-        if (hechas.archivos && hechas.archivos % 25 === 0) await sincronizar();
-      }
-      await sincronizar();
-      if (errorSubida) throw errorSubida;
+      await guardarTodo(progreso);
+      let vistos = 0;
+      // Varios documentos a la vez.
+      await enParalelo(archivos, 4, async ({ path, blob }) => {
+        if (!(empresas.has(path.split('/')[0]) && archivo(path))) {
+          const contenido = await blob();
+          for (let intento = 1; ; intento++) {
+            await esperarSesion(progreso);
+            const r = await almacen.upload(path, contenido);
+            if (!r.error) {
+              hechas.archivos++;
+              // Cada tanto se anota lo subido, para no repetirlo si se interrumpe.
+              if (hechas.archivos % 25 === 0) await sincronizar();
+              break;
+            }
+            if (r.error.code === 'sesion') { intento--; continue; }
+            const pasajero = ['red', 'drive'].includes(r.error.code) || /rate limit/i.test(r.error.message);
+            if (!pasajero || intento >= 5) { avisos.push(path + ': ' + r.error.message); break; }
+            await pausa(reintento * intento);
+          }
+        }
+        progreso(`Documentos: ${++vistos} de ${archivos.length}`);
+      });
+      await guardarTodo(progreso);
       return { hechas, avisos };
+    }
+
+    const pausa = ms => new Promise(ok => setTimeout(ok, ms));
+    const reintento = opciones.reintento == null ? 1500 : opciones.reintento;
+    // La sesión de Google dura una hora: al caducar, la importación espera a que se vuelva a conectar y sigue.
+    async function esperarSesion(progreso) {
+      if (token()) return;
+      const aviso = fallo('La sesión de Google ha caducado. Pulse «Volver a conectar» para seguir importando.', 'sesion');
+      while (!token()) {
+        errorSubida = aviso;
+        estado();
+        progreso('En pausa: pulse «Volver a conectar» (abajo a la derecha) para seguir.');
+        await pausa(reintento);
+      }
+      errorSubida = null;
+      estado();
+    }
+    async function guardarTodo(progreso) {
+      for (;;) {
+        await esperarSesion(progreso);
+        await sincronizar();
+        if (!errorSubida) return;
+        if (errorSubida.code !== 'sesion') throw errorSubida;
+      }
     }
 
     return {
