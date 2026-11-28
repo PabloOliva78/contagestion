@@ -1,5 +1,5 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=600';
-import { crearModulos } from './modulos.js?v=612';
+import { crearModulos } from './modulos.js?v=614';
 
 const limpiarCache = () => window.cliente?.olvidar(); // borra la copia local de las bases
 // Restos de las cachés de la versión anterior
@@ -202,7 +202,7 @@ const GRUPOS = [
   ['11.- ADMINISTRACIÓN', ['vistas', 'usuarios', 'envio', 'hist', 'copia', 'tareas', 'certret', 'chklib', 'lt'], 'adm', 'Usuarios, roles y acceso a las empresas, certificados de retenciones, errores en los libros y liquidaciones tributarias.'],
   ['12.- PROVEEDORES', ['cli', 'prov', 'tprov'], 'conc', 'Listados de proveedores y clientes del ERP con su país, y seguimiento de las transacciones pendientes de proveedores.'],
   ['13.- CBAM', ['cbamimp', 'cbaminst', 'cbamemi', 'cbamedua', 'cbamcalc', 'cbamaut', 'cbaminf', 'cbamcal', 'cbamdoc'], 'conc', 'Mecanismo de Ajuste en Frontera por Carbono: importaciones de los DUA, operadores e instalaciones, emisiones, certificados e informe trimestral.'],
-  ['ASISTENTE', ['cierre', 'exped', 'notif', 'reqres', 'vies', 'camblib', 'plazoded', 'devol', 'simfis', 'espejo', 'reglas'], 'conc', 'Cierre y expediente, notificaciones y requerimientos, controles de IVA, simulador, espejo del grupo y reglas aprendidas.'],
+  ['ASISTENTE', ['cierre', 'exped', 'notif', 'reqres', 'vies', 'camblib', 'plazoded', 'devol', 'espejo', 'reglas'], 'conc', 'Cierre y expediente, notificaciones y requerimientos, controles de IVA, espejo del grupo y reglas aprendidas.'],
 ];
 // Pestañas de conciliación: su botón de imprimir saca el resumen en A4 apaisado, ajustado a una hoja
 const CONC_TABS = new Set(['au111', 'au115', 'au123', 'au303', 'ivadif', 'c349i', 'c202', 'c200', 'c592', 'c583', 'c232', 'cruce', 'c631', 'chklib', 'cva', 'conc', 'rsop', 'adif', 'cis', 'concall', 'certret', 'concsiie', 'concsiir', 'cssoc']);

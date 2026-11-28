@@ -3,7 +3,7 @@
 import { leerRegistro } from './cachelibros.js?v=1';
 export function crearEspejo({ db, S, esc, render, empOrden }) {
   const MES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-  const E = { libros: new Map(), leyendo: false, prog: '', error: '', mes: '', ver: 'mal', emp: '' };
+  const E = { libros: new Map(), leyendo: false, prog: '', error: '', mes: '', ver: 'mal' };
   const r2 = (x) => Math.round((Number(x) || 0) * 100 + (x < 0 ? -1e-9 : 1e-9)) / 100 + 0;
   const fmt = (v) => (v === null ? '—' : new Intl.NumberFormat('es-ES', { useGrouping: 'always', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v));
   const fdia = (s) => String(s ?? '').slice(0, 10).split('-').reverse().join('/');
@@ -62,7 +62,7 @@ export function crearEspejo({ db, S, esc, render, empOrden }) {
     const ej = Number(S.ejercicio), L = empOrden(), out = [], sin = [];
     L.forEach((e) => { const o = E.libros.get(e.id); if (o && (!o['fact-E']?.length && !o['fact-R']?.length)) sin.push(e.nombre); });
     L.forEach((A) => L.forEach((B) => {
-      if (A.id === B.id || !A.cif || !B.cif || (E.emp && A.id !== E.emp && B.id !== E.emp)) return;
+      if (A.id === B.id || !A.cif || !B.cif || (S.sel && A.id !== S.sel && B.id !== S.sel)) return; // solo lo que emite o recibe la empresa elegida
       const lA = E.libros.get(A.id)?.['fact-E'], lB = E.libros.get(B.id)?.['fact-R'];
       if (!lA?.length || !lB?.length) return; // sin libro de una de las dos no se puede cruzar
       cruzar(facturas(lA, nifN(B.cif)), facturas(lB, nifN(A.cif)), ej, E.mes).forEach((p) => out.push({ A, B, ...p }));
@@ -73,6 +73,7 @@ export function crearEspejo({ db, S, esc, render, empOrden }) {
   }
   const nom = (e) => e.siglas || e.nombre;
   const pil = (st, t) => `<span class="as-p as-${st}">${esc(t)}</span>`;
+  const tabla = (ver) => `${ver.length ? `<div class="wrap" style="max-height:620px;overflow:auto"><table class="tabla"><thead><tr><th>Emite</th><th>Recibe</th><th>Factura</th><th>Fecha emisión</th><th class="num">Base emitida</th><th class="num">Cuota emitida</th><th>Fecha registro</th><th class="num">Base recibida</th><th class="num">Cuota recibida</th><th>Resultado</th></tr></thead><tbody>${ver.slice(0, 1500).map((x) => `<tr><td title="${esc(x.A.nombre)}">${esc(nom(x.A))}</td><td title="${esc(x.B.nombre)}">${esc(nom(x.B))}</td><td>${esc((x.a ?? x.b).num)}</td><td>${x.a ? fdia(x.a.fecha) : '—'}</td><td class="num">${fmt(x.a?.base ?? null)}</td><td class="num">${fmt(x.a?.cuota ?? null)}</td><td>${x.b ? fdia(x.b.fecha) : '—'}</td><td class="num">${fmt(x.b?.base ?? null)}</td><td class="num">${fmt(x.b?.cuota ?? null)}</td><td>${pil(x.st, x.txt)}</td></tr>`).join('')}</tbody></table></div>${ver.length > 1500 ? `<p class="hint">Se muestran 1.500 de ${ver.length}; el Excel las trae todas.</p>` : ''}` : '<p class="hint">Nada que revisar con estos filtros.</p>'}`;
   function vista() {
     if (!S.empresas.length) return '<p class="vacio">Sin empresas.</p>';
     const ej = Number(S.ejercicio), listo = E.libros.size && !E.leyendo;
@@ -80,14 +81,14 @@ export function crearEspejo({ db, S, esc, render, empOrden }) {
     let cuerpo = '<p class="hint">Pulsa el botón para leer los libros de IVA emitidas y recibidas y cruzar las facturas entre las empresas del grupo.</p>';
     if (listo) {
       const { out, sin } = resultado(), n = { ko: 0, wa: 0, ok: 0 }; out.forEach((x) => n[x.st]++);
-      const ver = out.filter((x) => E.ver === 'todas' || x.st !== 'ok');
+      const ver = out.filter((x) => E.ver === 'todas' || x.st !== 'ok'), mia = S.empresas.find((e) => e.id === S.sel);
+      const bloques = mia ? [[`Emite ${mia.nombre}`, ver.filter((x) => x.A.id === mia.id)], [`Recibe ${mia.nombre}`, ver.filter((x) => x.B.id === mia.id)]] : [['', ver]];
       cuerpo = `<div class="no-print" style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px">
         <label>Mes <select data-espejo="mes"><option value="">Todo ${ej}</option>${MES.map((m, i) => { const v = String(i + 1).padStart(2, '0'); return `<option value="${v}"${E.mes === v ? ' selected' : ''}>${m}</option>`; }).join('')}</select></label>
-        <label>Empresa <select data-espejo="emp"><option value="">Todas</option>${empOrden().map((e) => `<option value="${e.id}"${E.emp === e.id ? ' selected' : ''}>${esc(e.nombre)}</option>`).join('')}</select></label>
         <label>Ver <select data-espejo="ver"><option value="mal"${E.ver === 'mal' ? ' selected' : ''}>Solo lo que hay que revisar</option><option value="todas"${E.ver === 'todas' ? ' selected' : ''}>Todas</option></select></label>
         <button class="small" data-espejo="xls">Descargar Excel</button></div>
         <p>${pil('ko', `${n.ko} a revisar`)} ${pil('wa', `${n.wa} con aviso`)} ${pil('ok', `${n.ok} coinciden`)}</p>
-        ${ver.length ? `<div class="wrap" style="max-height:620px;overflow:auto"><table class="tabla"><thead><tr><th>Emite</th><th>Recibe</th><th>Factura</th><th>Fecha emisión</th><th class="num">Base emitida</th><th class="num">Cuota emitida</th><th>Fecha registro</th><th class="num">Base recibida</th><th class="num">Cuota recibida</th><th>Resultado</th></tr></thead><tbody>${ver.slice(0, 1500).map((x) => `<tr><td title="${esc(x.A.nombre)}">${esc(nom(x.A))}</td><td title="${esc(x.B.nombre)}">${esc(nom(x.B))}</td><td>${esc((x.a ?? x.b).num)}</td><td>${x.a ? fdia(x.a.fecha) : '—'}</td><td class="num">${fmt(x.a?.base ?? null)}</td><td class="num">${fmt(x.a?.cuota ?? null)}</td><td>${x.b ? fdia(x.b.fecha) : '—'}</td><td class="num">${fmt(x.b?.base ?? null)}</td><td class="num">${fmt(x.b?.cuota ?? null)}</td><td>${pil(x.st, x.txt)}</td></tr>`).join('')}</tbody></table></div>${ver.length > 1500 ? `<p class="hint">Se muestran 1.500 de ${ver.length}; el Excel las trae todas.</p>` : ''}` : '<p class="hint">Nada que revisar con estos filtros.</p>'}
+        ${bloques.map(([tit, filas]) => `${tit ? `<h4>${esc(tit)} (${filas.length})</h4>` : '<p class="hint">Elija una empresa en la cabecera para ver solo lo que emite y lo que recibe.</p>'}${tabla(filas)}`).join('')}
         ${sin.length ? `<p class="hint">Sin libros cargados (no entran en el cruce): ${sin.map(esc).join(', ')}.</p>` : ''}`;
     }
     return `<div class="inicio"><section class="dsec"><h3>Espejo del grupo · ${ej}</h3>${cab}${cuerpo}
@@ -100,7 +101,7 @@ export function crearEspejo({ db, S, esc, render, empOrden }) {
       ...out.map((x) => [x.A.nombre, x.B.nombre, (x.a ?? x.b).num, x.a?.fecha ?? '', x.a?.base ?? '', x.a?.cuota ?? '', x.a?.ret ?? '', x.b?.fecha ?? '', x.b?.base ?? '', x.b?.cuota ?? '', x.b?.ret ?? '', x.txt])]), 'Espejo');
     X.writeFile(wb, `Espejo del grupo ${S.ejercicio}${E.mes ? ` ${E.mes}` : ''}.xlsx`);
   }
-  document.addEventListener('change', (ev) => { const k = ev.target.dataset?.espejo; if (k === 'mes' || k === 'ver' || k === 'emp') { E[k] = ev.target.value; render(); } });
+  document.addEventListener('change', (ev) => { const k = ev.target.dataset?.espejo; if (k === 'mes' || k === 'ver') { E[k] = ev.target.value; render(); } });
   document.addEventListener('click', (ev) => { const b = ev.target.closest?.('button[data-espejo]'); if (!b) return; if (b.dataset.espejo === 'leer') leerTodo(); else if (b.dataset.espejo === 'xls') excel(); });
   return { tabs: { espejo: ['Espejo del grupo', 'Facturas entre empresas', vista] } };
 }
