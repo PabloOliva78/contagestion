@@ -12,7 +12,7 @@
       return null;
     };
     const meta = (x, correo) => ({
-      id: x.id, name: x.name, headRevisionId: 'r' + x.revision, trashed: x.trashed, parents: x.parents,
+      id: x.id, name: x.name, headRevisionId: 'r' + x.revision, appProperties: x.appProperties, modifiedTime: x.modificado, trashed: x.trashed, parents: x.parents,
       ownedByMe: x.owner === correo, owners: [{ emailAddress: x.owner }],
       capabilities: { canEdit: ['owner', 'writer'].includes(permisoDe(x, correo)) }
     });
@@ -42,6 +42,11 @@
         else { x.permisos = x.permisos.filter(p => p.id !== idPermiso); persistir(); return new Response(null, { status: 204 }); }
         return json({ id: 'p' });
       }
+      if (u.searchParams.get('uploadType') === 'resumable' && metodo === 'PATCH') {
+        if (!puede(x)) return no(403);
+        Object.assign(x, JSON.parse(o.body));
+        return new Response('', { headers: { Location: 'https://www.googleapis.com/upload/drive/v3/files/' + x.id + '?sesion=1' } });
+      }
       if (u.searchParams.get('uploadType') === 'resumable') {
         const m = JSON.parse(o.body);
         const padre = f.ficheros.find(y => y.id === (m.parents || [])[0]);
@@ -53,6 +58,7 @@
       if (metodo === 'PUT' || u.searchParams.get('uploadType') === 'media') {
         if (!puede(x)) return no(403);
         x.revision++;
+        x.modificado = new Date().toISOString();
         x.bytes = new Uint8Array(await o.body.arrayBuffer());
         return json(meta(x, correo));
       }

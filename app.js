@@ -6,7 +6,7 @@ const limpiarCache = () => window.cliente?.olvidar(); // borra la copia local de
 try { ['cg-cache-libros', 'cg-cache-registros'].forEach((n) => indexedDB.deleteDatabase(n)); } catch { /* sin almacenamiento */ }
 import { activarRedimension, activarCajas, activarAlineacion, activarImprimir } from './tablas.js?v=14';
 import { crearHistorial } from './historial.js?v=609';
-import { crearCopia } from './copia.js?v=1';
+import { crearCopia } from './copia.js?v=611';
 import { crearTareas } from './tareas.js?v=609';
 import { crearExplicaciones } from './explicaciones.js?v=2';
 import { crearReglas } from './reglas.js?v=1';

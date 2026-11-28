@@ -98,7 +98,16 @@ export function crearCopia({ db, S, esc, render }) {
   }
   function vista() {
     const u = ultima(), d = diasDesde(u);
-    return `<section class="dsec"><h3>Copia de seguridad</h3>
+    const a = window.copiaEstado;
+    const auto = !a ? 'Se comprueba unos minutos después de entrar.'
+      : a.hecha ? `<span class="d-ok">✓ Hecha el ${new Date(a.fecha).toLocaleString('es-ES')}</span> (${a.filas} datos).`
+      : a.motivo === 'reciente' ? `<span class="d-ok">✓ Al día:</span> la última es del ${new Date(a.fecha).toLocaleString('es-ES')}.`
+      : `<span class="d-ko">✖ No se ha hecho: ${esc(a.motivo)}.</span>${a.fecha ? ` Se conserva la del ${new Date(a.fecha).toLocaleString('es-ES')}.` : ''}`;
+    return `<section class="dsec"><h3>Copia automática</h3>
+      <p class="dash-s" style="font-size:.85rem">${auto}</p>
+      <p class="hint">Una vez al día, con la aplicación abierta, se guarda «copia-automatica.zip» en la carpeta «BASE DATOS SQLITE» de Drive; cada copia sustituye a la anterior. Incluye los datos y los libros, no los PDF (que ya están en Drive). Para recuperar datos borrados, descárguela e impórtela aquí abajo.</p>
+      <button class="small" data-copia-act="auto"${E.corriendo ? ' disabled' : ''}>Hacer la copia automática ahora</button></section>
+      <section class="dsec"><h3>Copia de seguridad</h3>
       <p class="dash-s" style="font-size:.85rem">${u ? `Última copia descargada desde este navegador: <b>${new Date(u).toLocaleString('es-ES')}</b>${d >= 30 ? ` · <span class="d-ko">hace ${d} días, conviene hacer otra</span>` : ''}` : '<span class="d-ko">Todavía no has descargado ninguna copia desde este navegador.</span>'}</p>
       <p class="hint">Descarga un archivo ZIP con todos los datos de la web: empresas, obligaciones, conciliaciones, usuarios, historial de cambios y todos los registros (impuestos presentados, nóminas, libros de IVA, SII, extractos, etc.). Guárdalo en OneDrive o en otro disco.</p>
       <label style="display:block;margin:.6rem 0"><input type="checkbox" data-copia="pdf"${E.conPdf ? ' checked' : ''}${E.corriendo ? ' disabled' : ''}> Incluir también los PDF y Excel guardados <span class="hint">(tarda mucho más y el archivo pesa bastante más)</span></label>
@@ -114,6 +123,12 @@ export function crearCopia({ db, S, esc, render }) {
   document.addEventListener('change', (ev) => { if (ev.target.dataset?.copia === 'pdf') { E.conPdf = ev.target.checked; render(); } });
   document.addEventListener('change', (ev) => { if (ev.target.dataset?.copia === 'zip' && ev.target.files[0]) importar(ev.target.files[0]); });
   document.addEventListener('click', (ev) => { if (ev.target.closest?.('[data-copia-act="copiar"]')) copiar(); });
+  document.addEventListener('click', async (ev) => {
+    if (!ev.target.closest?.('[data-copia-act="auto"]') || E.corriendo) return;
+    E.corriendo = true; E.error = ''; E.listo = ''; E.msg = 'Preparando la copia automática…'; render();
+    await window.hacerCopia?.();
+    E.corriendo = false; E.msg = ''; render();
+  });
 
   return { tabs: { copia: ['Copia de seguridad', 'Descargar todos los datos', vista, true] } };
 }

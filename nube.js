@@ -20,6 +20,8 @@
   const TABLAS = ['empresas', 'obligaciones', 'conciliaciones', 'registros', 'auditoria'];
   const COMUNES = ['leyes', 'avisos_plazos'];
   const HISTORIAL_MAX = 500;
+  const SUBIDA_DIRECTA = 5 * 1024 * 1024;
+  const UN_DIA = 24 * 60 * 60 * 1000;
 
   const esPesado = t => /^(fact-|sii-)/.test(t || '') || ['may-mov', 'm592-mov', 'a22src', 'intra'].includes(t);
   const copia = v => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
@@ -229,10 +231,20 @@
       if (!destino || !destino.startsWith('https://www.googleapis.com/')) throw fallo('Google Drive no ha aceptado la subida.', 'drive');
       return (await pedir(destino, { method: 'PUT', headers: { 'Content-Type': tipo }, body: contenido })).json();
     }
-    async function actualizarFichero(id, contenido, tipo) {
-      return (await pedir(`${SUBIDA}/${encodeURIComponent(id)}?uploadType=media&fields=headRevisionId`, {
-        method: 'PATCH', headers: { 'Content-Type': tipo }, body: contenido
-      })).json();
+    async function actualizarFichero(id, contenido, tipo, metadatos) {
+      const destino = `${SUBIDA}/${encodeURIComponent(id)}`;
+      // La subida directa de Drive está pensada para ficheros de hasta 5 MB.
+      if (!metadatos && (contenido.size || 0) <= SUBIDA_DIRECTA) {
+        return (await pedir(`${destino}?uploadType=media&fields=headRevisionId`, {
+          method: 'PATCH', headers: { 'Content-Type': tipo }, body: contenido
+        })).json();
+      }
+      const inicio = await pedir(`${destino}?uploadType=resumable&fields=headRevisionId`, {
+        method: 'PATCH', headers: Object.assign({ 'X-Upload-Content-Type': tipo }, JSONH), body: JSON.stringify(metadatos || {})
+      });
+      const sesion = inicio.headers.get('Location');
+      if (!sesion || !sesion.startsWith('https://www.googleapis.com/')) throw fallo('Google Drive no ha aceptado la subida.', 'drive');
+      return (await pedir(sesion, { method: 'PUT', headers: { 'Content-Type': tipo }, body: contenido })).json();
     }
     // Sube una base de datos sin pisar lo que haya guardado otro usuario.
     async function subirBase(u, tablas, nombre, padre, marca) {
@@ -899,6 +911,53 @@
       }
     };
 
+    // ----- Copia de seguridad automática -----
+    // Un solo fichero en la carpeta de datos, que cada copia nueva sustituye. Tiene el formato que admite «Importar una copia».
+    // Los documentos no se incluyen: ya están en Drive. opciones.empaquetar(tablas) -> Blob
+    let copiando = null;
+    async function ultimaCopia() {
+      return (await listar("appProperties has { key='contagestion' and value='copia' } and trashed = false and 'me' in owners"))[0] || null;
+    }
+    function copiaAutomatica({ forzar = false } = {}) {
+      if (!copiando) copiando = hacerCopia(forzar).finally(() => (copiando = null));
+      return copiando;
+    }
+    async function hacerCopia(forzar) {
+      const nada = (motivo, previa) => ({ hecha: false, motivo, fecha: previa ? previa.modifiedTime : null });
+      if (!opciones.empaquetar || !usuario || !token() || importando || miRol() !== 'admin' || !empresas.size) return nada('ahora no se puede');
+      const previa = await ultimaCopia();
+      if (previa && !forzar && Date.now() - Date.parse(previa.modifiedTime) < UN_DIA) return nada('reciente', previa);
+      await sincronizar();
+      if (sucias.size) return nada('hay cambios sin guardar', previa);
+      const tablas = { empresas: [], obligaciones: [], conciliaciones: [], registros: [], auditoria: [] };
+      for (const u of empresas.values()) {
+        for (const t of ['empresas', 'obligaciones', 'conciliaciones', 'auditoria']) tablas[t].push(...u.tablas[t]);
+        for (const r of u.tablas.registros) {
+          if (!r._libro) { tablas.registros.push(r); continue; }
+          const libro = u.libros.get(r.id);
+          let datos = libro && libro.datos;
+          if (datos === undefined) {
+            // Si falta un libro no se hace la copia: sustituiría una buena por otra incompleta.
+            if (!libro || !libro.fichero) return nada('falta el fichero de un libro (' + r.tipo + ')', previa);
+            datos = leerSqlite(SQL, await bajarBase(libro.fichero, libro.revision)).libro[0].datos;
+          }
+          const fila = Object.assign({}, r, { datos });
+          delete fila._libro;
+          tablas.registros.push(fila);
+        }
+      }
+      tablas.leyes = filasDe('leyes');
+      const filas = tablas.empresas.length + tablas.obligaciones.length + tablas.conciliaciones.length + tablas.registros.length;
+      const antes = Number(previa && previa.appProperties && previa.appProperties.filas) || 0;
+      // Protección: si de pronto faltan muchos datos, se conserva la copia anterior hasta que alguien lo confirme.
+      if (!forzar && filas < antes * 0.8) return nada(`hay ${filas} datos y la copia anterior tiene ${antes}`, previa);
+      const contenido = await opciones.empaquetar(tablas);
+      const marca = { contagestion: 'copia', filas: String(filas) };
+      if (previa) await actualizarFichero(previa.id, contenido, 'application/zip', { appProperties: marca });
+      else await crearFichero({ name: 'copia-automatica.zip', parents: [await raiz()], appProperties: marca }, contenido, 'application/zip');
+      return { hecha: true, filas, fecha: ahora() };
+    }
+
     // ----- Importar una copia de seguridad de la aplicación anterior -----
     // tablas: { empresas, obligaciones, conciliaciones, registros }; archivos: [{ path, blob }]
     let importando = false;
@@ -1006,6 +1065,8 @@
       importar,
       sincronizar,
       olvidar,
+      copiaAutomatica,
+      ultimaCopia,
       pendiente: () => importando || sucias.size > 0 || subiendo > 0
     };
   }

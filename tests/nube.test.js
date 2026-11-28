@@ -238,6 +238,45 @@ test('dos sesiones: se combinan los cambios y solo se avisa si chocan', async ()
   assert.strictEqual((await bien((await entrar(f)).from('registros').select('datos').eq('id', 'r1').single())).datos.v, 'c');
 });
 
+test('copia automática: un solo fichero, una al día, sin pisar una buena con menos datos', async () => {
+  const f = crearFalso();
+  const abrir = async () => {
+    const x = crearNube({
+      fetch: f.fetch(ADMIN), motor: initSqlJs, espera: 5, empaquetar: async t => new Blob([JSON.stringify(t)]),
+      pedirToken: async () => ({ token: 't', caduca: Date.now() + 60000 })
+    });
+    await x.auth.signInWithGoogle();
+    return x;
+  };
+  const db = await abrir();
+  await bien(db.from('empresas').insert({ id: 'e-1', nombre: 'Alfa' }));
+  await bien(db.from('registros').insert([1, 2, 3, 4, 5, 6].map(i => ({ id: 'r' + i, empresa_id: 'e-1', tipo: 'prs', datos: { i } }))));
+  await bien(db.from('registros').insert({ id: 'l1', empresa_id: 'e-1', tipo: 'fact-E', datos: { filas: [7] } }));
+  const copias = () => f.ficheros.filter(x => x.name === 'copia-automatica.zip');
+  const leer = () => JSON.parse(Buffer.from(copias()[0].bytes).toString());
+
+  assert.strictEqual((await (await abrir()).copiaAutomatica()).hecha, false, 'sin empresas guardadas todavía no hay copia');
+  await db.sincronizar();
+  const otra = await abrir();
+  assert.strictEqual((await otra.copiaAutomatica()).hecha, true);
+  assert.deepStrictEqual(leer().registros.find(r => r.id === 'l1').datos.filas, [7], 'lleva los libros completos');
+  assert.strictEqual((await otra.copiaAutomatica()).motivo, 'reciente');
+
+  await bien(otra.from('registros').update({ datos: { i: 100 } }).eq('id', 'r1'));
+  assert.strictEqual((await otra.copiaAutomatica({ forzar: true })).hecha, true);
+  assert.strictEqual(copias().length, 1, 'se sustituye, no se acumulan');
+  assert.strictEqual(leer().registros.find(r => r.id === 'r1').datos.i, 100);
+
+  await bien(otra.from('registros').delete().in('id', ['r2', 'r3', 'r4', 'r5']));
+  copias()[0].modificado = new Date(Date.now() - 2 * 86400000).toISOString();
+  assert.match((await otra.copiaAutomatica()).motivo, /la copia anterior tiene/);
+  assert.strictEqual(leer().registros.length, 7);
+
+  // La copia sirve para recuperar lo borrado.
+  const r = await otra.importar(leer());
+  assert.strictEqual(r.hechas.registros, 4);
+});
+
 test('borrar empresa e importar copia', async () => {
   const f = crearFalso(), { db, e } = await conEmpresa(f);
   await db.sincronizar();

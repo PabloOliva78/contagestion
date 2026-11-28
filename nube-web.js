@@ -136,8 +136,17 @@
     if (fin) quitar = setTimeout(() => (panel.hidden = true), 2500);
   }
 
+  // Copia de seguridad automática: un ZIP con las tablas, en el formato de «Importar una copia».
+  async function empaquetar(tablas) {
+    if (!window.JSZip) throw new Error('No se ha cargado la librería de compresión.');
+    const zip = new window.JSZip();
+    for (const [nombre, filas] of Object.entries(tablas)) zip.file(nombre + '.json', JSON.stringify(filas));
+    zip.file('LEEME.txt', `Copia automática de ContaGestión\r\nFecha: ${new Date().toLocaleString('es-ES')}\r\nLos documentos (PDF, Excel) no van aquí: están en las carpetas de cada empresa.\r\n`);
+    return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+  }
+
   const cliente = window.Nube.crearNube({
-    fetch: window.fetch.bind(window), motor, pedirToken, avisar, cache, progreso,
+    fetch: window.fetch.bind(window), motor, pedirToken, avisar, cache, progreso, empaquetar,
     // Se han combinado cambios hechos en otra sesión: la aplicación vuelve a leerlos.
     fusionado: () => window.dispatchEvent(new Event('nube-cambios')),
     carpeta: window.CONFIG.carpeta, direccion: location.origin + location.pathname
@@ -149,4 +158,20 @@
     if (cliente.pendiente()) { ev.preventDefault(); ev.returnValue = ''; }
   }
   window.addEventListener('beforeunload', protege);
+
+  // Se comprueba a los dos minutos de entrar y después cada hora; solo se copia si la última tiene más de un día.
+  // El resultado queda en window.copiaEstado para enseñarlo en Administración › Copia de seguridad.
+  async function copiar(forzar) {
+    try {
+      const r = await cliente.copiaAutomatica({ forzar });
+      if (r.motivo !== 'ahora no se puede') window.copiaEstado = r;
+      return r;
+    } catch (e) {
+      window.copiaEstado = { hecha: false, motivo: e.message };
+      return window.copiaEstado;
+    }
+  }
+  window.hacerCopia = () => copiar(true);
+  cliente.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN') setTimeout(() => copiar(false), 120000); });
+  setInterval(() => copiar(false), 3600000);
 })();
