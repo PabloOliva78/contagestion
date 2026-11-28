@@ -27,6 +27,7 @@ import { crearClientes } from './clientes.js?v=11';
 import { crearTransProv } from './transprov.js?v=12';
 import { paisDeSiglas, datalistPaises, NOMBRE_PAIS } from './paises.js?v=3';
 import { leerRegistro } from './cachelibros.js?v=1';
+import { crearLibroConciliacion } from './libro-conciliacion.js?v=617';
 import { crearVencimientos } from './vencimientos.js?v=612';
 import { abrirD365, precalentarD365, listarLibrosD365, bajarLibroD365 } from './d365.js?v=8';
 import { leer200 } from './pdf200.js?v=1';
@@ -5920,6 +5921,9 @@ export function crearModulos(c) {
   Object.assign(badges, M10.badges);
   const M10b = crearReglFac({ S, esc, render, db, puede }); // Reglamento de facturación (RD 1619/2012), como la Ley del IVA
   Object.assign(tabs, M10b.tabs); Object.assign(badges, M10b.badges);
+  // Excel de conciliación completo (Entrada de información)
+  const MLIB = crearLibroConciliacion({ db, S, esc, render, cargar, puede, leerLibroIVA, leerXlsx, guardarGrande, guardarRegistro, ordenarIva: async (id) => { await moverIspA(id); await moverSueA(id); } });
+  { const asi = tabs.asi[2]; tabs.asi[2] = () => MLIB.panel() + asi(); }
   const MVEN = crearVencimientos({ S, esc, render, eventosCal, hoyUtc }); // avisos de vencimientos (bloque 1)
   Object.assign(tabs, MVEN.tabs); Object.assign(badges, MVEN.badges);
   // Cierre del mes (bloque 1): pestaña nueva que solo lee; modelos de cada mes según la misma regla del cuadro de mando
