@@ -2,7 +2,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=600';
 import { crearModulos } from './modulos.js?v=575';
 import { limpiarCache as limpiarLibros } from './cachelibros.js?v=1';
 import { cargarRegistros, limpiarCacheRegistros } from './cacheregistros.js?v=1';
-const limpiarCache = () => { limpiarLibros(); limpiarCacheRegistros(); };
+const limpiarCache = () => { limpiarLibros(); limpiarCacheRegistros(); window.cliente?.olvidar(); };
 import { activarRedimension, activarCajas, activarAlineacion, activarImprimir } from './tablas.js?v=14';
 import { crearHistorial } from './historial.js?v=1';
 import { crearCopia } from './copia.js?v=1';

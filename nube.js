@@ -67,7 +67,22 @@
   }
 
   // ---------- Nube ----------
-  // opciones: fetch, motor() -> sql.js, pedirToken() -> {token, caduca}, carpeta, avisar(estado), espera (ms)
+  // Ejecuta fn sobre cada elemento, con un máximo de "n" a la vez; conserva el orden de los resultados.
+  async function enParalelo(lista, n, fn) {
+    const salida = new Array(lista.length);
+    let siguiente = 0, error = null;
+    await Promise.all(Array.from({ length: Math.min(n, lista.length) }, async () => {
+      while (siguiente < lista.length && !error) {
+        const i = siguiente++;
+        try { salida[i] = await fn(lista[i]); } catch (e) { error = error || e; }
+      }
+    }));
+    if (error) throw error;
+    return salida;
+  }
+
+  // opciones: fetch, motor() -> sql.js, pedirToken() -> {token, caduca}, carpeta, avisar(estado), espera (ms),
+  // cache (opcional): copia local de las bases { leer(id) -> {revision, bytes}, guardar(id, revision, bytes), borrar() }
   function crearNube(opciones) {
     const raizNombre = opciones.carpeta || 'BASE DATOS SQLITE';
     const avisar = opciones.avisar || (() => {});
@@ -125,6 +140,40 @@
       if (propiedades) m.appProperties = propiedades;
       return (await (await pedir(`${API}?fields=id`, { method: 'POST', headers: JSONH, body: JSON.stringify(m) })).json()).id;
     }
+    // ----- Copia local -----
+    // Una base solo se descarga si ha cambiado en Drive desde la última vez (se compara la revisión).
+    let sinCache = false;
+    const enVuelo = new Map();
+    async function guardarCopia(id, revision, bytes) {
+      if (!opciones.cache || sinCache || !revision) return;
+      try { await opciones.cache.guardar(id, revision, bytes); } catch (e) { /* sin espacio: se sigue sin copia */ }
+    }
+    async function leerCopia(id, revision) {
+      if (!opciones.cache || sinCache || !revision) return null;
+      try {
+        const c = await opciones.cache.leer(id);
+        return c && c.revision === revision ? c.bytes : null;
+      } catch (e) { return null; }
+    }
+    function bajarBase(id, revision) {
+      const clave = id + '|' + revision;
+      if (!enVuelo.has(clave)) {
+        enVuelo.set(clave, (async () => {
+          let bytes = await leerCopia(id, revision);
+          if (!bytes) {
+            bytes = await bajar(id);
+            await guardarCopia(id, revision, bytes);
+          }
+          return bytes;
+        })().finally(() => enVuelo.delete(clave)));
+      }
+      return enVuelo.get(clave);
+    }
+    async function olvidar() {
+      sinCache = true;
+      try { if (opciones.cache) await opciones.cache.borrar(); } catch (e) { /* nada que borrar */ }
+    }
+
     let raizId = null;
     async function raiz() {
       if (raizId) return raizId;
@@ -147,19 +196,22 @@
     }
     // Sube una base de datos sin pisar lo que haya guardado otro usuario.
     async function subirBase(u, tablas, nombre, padre, marca) {
-      const bytes = new Blob([escribirSqlite(SQL, tablas)]);
+      const contenido = escribirSqlite(SQL, tablas);
+      const bytes = new Blob([contenido]);
       if (!u.fichero) {
         const m = { name: nombre, mimeType: SQLITE, parents: [padre] };
         if (marca) m.appProperties = marca;
         const f = await crearFichero(m, bytes, SQLITE);
         u.fichero = f.id;
         u.revision = f.headRevisionId;
+        await guardarCopia(u.fichero, u.revision, contenido);
         return;
       }
       const actual = await (await pedir(`${ruta(u.fichero)}?fields=headRevisionId,trashed`)).json();
       if (actual.trashed) throw fallo('El fichero está en la papelera de Google Drive.', 'noexiste');
       if (actual.headRevisionId !== u.revision) throw fallo('Otro usuario o equipo ha guardado antes. Recargue la página para ver sus cambios.', 'conflicto');
       u.revision = (await actualizarFichero(u.fichero, bytes, SQLITE)).headRevisionId;
+      await guardarCopia(u.fichero, u.revision, contenido);
     }
 
     // ----- Carga -----
@@ -174,11 +226,16 @@
       SQL = SQL || await opciones.motor();
       const nuevas = new Map();
       const carpetas = await listar(`appProperties has { key='contagestion' and value='empresa2' } and mimeType = '${CARPETA}' and trashed = false`);
-      for (const c of carpetas) {
+      // Varias empresas a la vez.
+      const leidas = await enParalelo(carpetas, 6, async c => {
         const ficheros = await listar(`${comillas(c.id)} in parents and trashed = false`);
         const base = ficheros.find(f => f.name === 'datos.sqlite');
-        if (!base) continue;
-        const tablas = leerSqlite(SQL, await bajar(base.id));
+        if (!base) return null;
+        return { c, ficheros, base, tablas: leerSqlite(SQL, await bajarBase(base.id, base.headRevisionId)) };
+      });
+      for (const leida of leidas) {
+        if (!leida) continue;
+        const { c, ficheros, base, tablas } = leida;
         const e = (tablas.empresas || [])[0];
         if (!e) continue;
         const u = unidadVacia(e.id);
@@ -196,16 +253,29 @@
 
       comun = { fichero: null, revision: null, tablas: { leyes: [], avisos_plazos: [] } };
       comunes = [];
-      for (const f of await listar("appProperties has { key='contagestion' and value='comun' } and trashed = false")) {
-        const tablas = leerSqlite(SQL, await bajar(f.id));
+      const ficherosComunes = await listar("appProperties has { key='contagestion' and value='comun' } and trashed = false");
+      const contenidos = await enParalelo(ficherosComunes, 4, f => bajarBase(f.id, f.headRevisionId));
+      for (const [i, f] of ficherosComunes.entries()) {
+        const tablas = leerSqlite(SQL, contenidos[i]);
         if (f.ownedByMe && !comun.fichero) Object.assign(comun, { fichero: f.id, revision: f.headRevisionId, tablas: Object.assign(comun.tablas, tablas) });
         else if (!f.ownedByMe) comunes.push({ fichero: f.id, tablas });
       }
 
       permisos = new Map();
-      for (const u of empresas.values()) if (u.propia) permisos.set(u.id, await listarPermisos(u.carpeta));
+      await enParalelo([...empresas.values()].filter(u => u.propia), 6, async u => permisos.set(u.id, await listarPermisos(u.carpeta)));
       sucias.clear();
       errorSubida = null;
+    }
+
+    // Tras entrar, deja en la copia local los libros grandes para que las pantallas abran sin esperar.
+    function adelantar() {
+      if (!opciones.cache) return Promise.resolve();
+      const quien = usuario;
+      const libros = [...empresas.values()].flatMap(u => [...u.libros.values()]).filter(l => l.fichero);
+      return enParalelo(libros, 3, async l => {
+        if (usuario !== quien || sinCache || !token()) return;
+        try { await bajarBase(l.fichero, l.revision); } catch (e) { /* se descargará al abrir la pantalla */ }
+      });
     }
 
     const listarPermisos = async carpeta => (await (await pedir(`${ruta(carpeta)}/permissions?pageSize=100&fields=permissions(id,type,role,emailAddress,displayName)`)).json()).permissions;
@@ -217,7 +287,8 @@
       sucias.add(clave);
       estado();
       clearTimeout(temporizador);
-      temporizador = setTimeout(() => sincronizar(), espera);
+      // Al importar se guarda por tandas, no tras cada fila o documento.
+      if (!importando) temporizador = setTimeout(() => sincronizar(), espera);
     }
 
     function sincronizar() {
@@ -280,7 +351,9 @@
       if (!libro) return {};
       if (libro.datos === undefined) {
         if (!libro.fichero) throw fallo('Falta el fichero de un libro (' + r.tipo + ') en Drive.', 'noexiste');
-        libro.datos = ((leerSqlite(SQL, await bajar(libro.fichero)).libro || [])[0] || { datos: {} }).datos;
+        const bytes = await bajarBase(libro.fichero, libro.revision);
+        // Otra pantalla puede haberlo leído (o cambiado) mientras tanto.
+        if (libro.datos === undefined) libro.datos = ((leerSqlite(SQL, bytes).libro || [])[0] || { datos: {} }).datos;
       }
       return libro.datos;
     }
@@ -630,8 +703,11 @@
       upload: (path, fichero, o = {}) => resultado(async () => {
         const u = unidadDeRuta(path);
         escribible(u.id);
-        await sincronizar();
-        if (!u.fichero) await asegurarEmpresa(u);
+        // Solo se espera al guardado si la carpeta de la empresa aún se está creando.
+        if (!u.marcada) {
+          await sincronizar();
+          await asegurarEmpresa(u);
+        }
         const tipo = fichero.type || o.contentType || 'application/octet-stream';
         const previo = archivo(path);
         if (previo && !o.upsert) throw fallo('The resource already exists', '409');
@@ -674,8 +750,10 @@
         if (usuario) { estado(); if (sucias.size) await sincronizar(); return true; }
         const yo = (await (await pedir(ABOUT)).json()).user;
         usuario = { id: yo.emailAddress.toLowerCase(), email: yo.emailAddress.toLowerCase(), nombre: yo.displayName || yo.emailAddress };
+        sinCache = false;
         try { await cargarTodo(); } catch (e) { usuario = null; throw e; }
         emitir('SIGNED_IN');
+        adelantar().catch(() => {});
         return true;
       }),
       async signInWithPassword() { return { error: { message: 'Use el acceso con Google.' } }; },
@@ -721,6 +799,7 @@
         if (empresas.has(archivos[i].path.split('/')[0]) && archivo(archivos[i].path)) continue;
         const r = await almacen.upload(archivos[i].path, await archivos[i].blob());
         if (r.error) { if (r.error.code === 'sesion') throw fallo(r.error.message, 'sesion'); avisos.push(archivos[i].path + ': ' + r.error.message); } else hechas.archivos++;
+        if (hechas.archivos && hechas.archivos % 25 === 0) await sincronizar();
       }
       await sincronizar();
       if (errorSubida) throw errorSubida;
@@ -734,6 +813,7 @@
       usuarios,
       importar,
       sincronizar,
+      olvidar,
       pendiente: () => importando || sucias.size > 0 || subiendo > 0
     };
   }

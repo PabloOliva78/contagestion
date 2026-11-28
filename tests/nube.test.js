@@ -115,6 +115,49 @@ test('usuarios y roles', async () => {
   assert.deepStrictEqual(await bien(b.from('empresas').select('*')), []);
 });
 
+test('copia local: solo se descarga lo que ha cambiado', async () => {
+  const f = crearFalso(), { db, e } = await conEmpresa(f);
+  await bien(db.from('registros').insert({ empresa_id: e.id, tipo: 'fact-E', datos: { filas: [1] } }));
+  await db.sincronizar();
+
+  const guardado = new Map();
+  const cache = {
+    leer: async id => guardado.get(id), guardar: async (id, revision, bytes) => { guardado.set(id, { revision, bytes }); },
+    borrar: async () => guardado.clear()
+  };
+  let descargas = 0;
+  const abrir = async () => {
+    const real = f.fetch(ADMIN);
+    const x = crearNube({
+      fetch: (url, o) => { if (url.includes('alt=media')) descargas++; return real(url, o); }, motor: initSqlJs, espera: 5, cache,
+      pedirToken: async () => ({ token: 't', caduca: Date.now() + 60000 })
+    });
+    assert.strictEqual((await x.auth.signInWithGoogle()).error, null);
+    await new Promise(ok => setTimeout(ok, 100)); // descarga adelantada de libros
+    return x;
+  };
+  const una = await abrir();
+  assert.strictEqual(descargas, 2, 'base y libro, la primera vez');
+  const libro = await bien(una.from('registros').select('id,datos').eq('tipo', 'fact-E').single());
+  await bien(una.from('registros').update({ datos: { filas: [2] } }).eq('id', libro.id));
+  await una.sincronizar();
+
+  descargas = 0;
+  const dos = await abrir();
+  assert.deepStrictEqual((await bien(dos.from('registros').select('datos').eq('id', libro.id).single())).datos.filas, [2]);
+  assert.strictEqual(descargas, 0, 'sin cambios no se descarga nada');
+
+  await bien(db.from('empresas').update({ notas: 'otra' }).eq('id', e.id));
+  const tres = await entrar(f);
+  await bien(tres.from('empresas').update({ notas: 'cambiada fuera' }).eq('id', e.id));
+  await tres.sincronizar();
+  const cuatro = await abrir();
+  assert.strictEqual(descargas, 1, 'solo la base cambiada');
+  assert.strictEqual((await bien(cuatro.from('empresas').select('*')))[0].notas, 'cambiada fuera');
+  await cuatro.olvidar();
+  assert.strictEqual(guardado.size, 0);
+});
+
 test('borrar empresa e importar copia', async () => {
   const f = crearFalso(), { db, e } = await conEmpresa(f);
   await db.sincronizar();

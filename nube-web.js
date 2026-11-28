@@ -55,8 +55,39 @@
     } else if (!pendiente) oculta = setTimeout(() => (b.hidden = true), 2500);
   }
 
+  // Copia local de las bases (IndexedDB): solo se vuelve a descargar lo que ha cambiado en Drive.
+  const COPIA = 'cg-cache-drive';
+  let abierta = null;
+  function abrir() {
+    if (!abierta) {
+      abierta = new Promise((ok, mal) => {
+        const r = indexedDB.open(COPIA, 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('f');
+        r.onsuccess = () => {
+          r.result.onversionchange = () => { r.result.close(); abierta = null; };
+          ok(r.result);
+        };
+        r.onerror = () => { abierta = null; mal(r.error); };
+      });
+    }
+    return abierta;
+  }
+  const operar = (modo, fn) => abrir().then(d => new Promise((ok, mal) => {
+    const t = d.transaction('f', modo), q = fn(t.objectStore('f'));
+    t.oncomplete = () => ok(q.result);
+    t.onerror = t.onabort = () => mal(t.error);
+  }));
+  const cache = {
+    leer: id => operar('readonly', a => a.get(id)),
+    guardar: (id, revision, bytes) => operar('readwrite', a => a.put({ revision, bytes }, id)),
+    borrar: () => new Promise(ok => {
+      const r = indexedDB.deleteDatabase(COPIA);
+      r.onsuccess = r.onerror = r.onblocked = () => ok();
+    })
+  };
+
   const cliente = window.Nube.crearNube({
-    fetch: window.fetch.bind(window), motor, pedirToken, avisar,
+    fetch: window.fetch.bind(window), motor, pedirToken, avisar, cache,
     carpeta: window.CONFIG.carpeta, direccion: location.origin + location.pathname
   });
   window.cliente = cliente;
