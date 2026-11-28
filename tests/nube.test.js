@@ -178,6 +178,26 @@ test('importar espera a que se vuelva a conectar si caduca la sesión', { timeou
   assert.strictEqual(f.ficheros.filter(x => x.name.endsWith('.pdf') && x.bytes).length, 60, 'sin duplicados');
 });
 
+test('un libro que no llegó a subirse no bloquea y se repone al importar', async () => {
+  const f = crearFalso(), db = await entrar(f);
+  const copiaBD = {
+    empresas: [{ id: 'e-1', nombre: 'Importada' }],
+    registros: [{ id: 'r-1', empresa_id: 'e-1', tipo: 'prs', datos: { a: 1 } }, { id: 'r-2', empresa_id: 'e-1', tipo: 'sii-cab-R', datos: { filas: [7] } }]
+  };
+  await db.importar(copiaBD);
+  const orden = f.ficheros.map(x => x.name);
+  assert.ok(orden.indexOf('libro-r-2.sqlite') < orden.indexOf('datos.sqlite'), 'los libros antes que la base');
+  f.ficheros.find(x => x.name === 'libro-r-2.sqlite').trashed = true;
+
+  const otra = await entrar(f);
+  assert.deepStrictEqual((await bien(otra.from('registros').select('id,datos'))).map(r => r.id), ['r-1']);
+  assert.strictEqual((await otra.from('registros').select('id,datos').eq('id', 'r-2').maybeSingle()).error.code, 'noexiste');
+  const r = await otra.importar(copiaBD);
+  assert.strictEqual(r.hechas.registros, 1);
+  const fin = await entrar(f);
+  assert.deepStrictEqual((await bien(fin.from('registros').select('datos').eq('id', 'r-2').single())).datos.filas, [7]);
+});
+
 test('borrar empresa e importar copia', async () => {
   const f = crearFalso(), { db, e } = await conEmpresa(f);
   await db.sincronizar();

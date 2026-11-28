@@ -327,7 +327,21 @@
       if (u.marcada) return;
       const e = u.tablas.empresas[0];
       if (!u.carpeta) u.carpeta = await crearCarpeta((e.nombre || 'Empresa') + (e.cif ? ' ' + e.cif : ''), await raiz());
-      if (!u.fichero) await subirBase(u, u.tablas, 'datos.sqlite', u.carpeta);
+      if (!u.fichero) {
+        // Primero los libros: la base nunca debe citar uno que no se ha subido.
+        for (const [id, libro] of u.libros) {
+          if (libro.fichero || libro.datos === undefined) continue;
+          const clave = 'b|' + u.id + '|' + id;
+          sucias.delete(clave);
+          try {
+            await subirBase(libro, { libro: [{ id, datos: libro.datos }] }, 'libro-' + id + '.sqlite', u.carpeta);
+          } catch (err) {
+            sucias.add(clave);
+            throw err;
+          }
+        }
+        await subirBase(u, u.tablas, 'datos.sqlite', u.carpeta);
+      }
       await cambiar(u.carpeta, { appProperties: { contagestion: 'empresa2' } });
       permisos.set(u.id, await listarPermisos(u.carpeta));
       u.marcada = true;
@@ -618,7 +632,16 @@
           if (c === 'updated_at' && tabla === 'registros') throw fallo('column registros.updated_at does not exist', '42703');
           v[c] = f[c] === undefined ? null : f[c];
         }
-        if (f._libro && (todas || columnas.includes('datos'))) v.datos = await cargarLibro(empresas.get(f.empresa_id), f);
+        if (f._libro && (todas || columnas.includes('datos'))) {
+          try {
+            v.datos = await cargarLibro(empresas.get(f.empresa_id), f);
+          } catch (e) {
+            // En un listado, un libro que falta no debe impedir ver todo lo demás.
+            if (e.code !== 'noexiste' || q.una) throw e;
+            console.warn(e.message);
+            continue;
+          }
+        }
         delete v._libro;
         lista.push(copia(v));
       }
@@ -783,13 +806,25 @@
         importando = false;
       }
     }
+    // Un registro ya anotado cuyo libro no llegó a subirse se completa con el de la copia.
+    function reponerLibro(fila) {
+      const u = empresas.get(fila.empresa_id);
+      const libro = u && u.libros.get(fila.id);
+      if (!libro || !u.editable || libro.fichero || libro.datos !== undefined || fila.datos === undefined) return false;
+      libro.datos = copia(fila.datos);
+      marcar('b|' + u.id + '|' + fila.id);
+      return true;
+    }
     async function volcar(tablas, archivos, progreso) {
       const hechas = { empresas: 0, obligaciones: 0, conciliaciones: 0, registros: 0, archivos: 0 }, avisos = [];
       for (const tabla of ['empresas', 'obligaciones', 'conciliaciones', 'registros']) {
         const filas = tablas[tabla] || [];
         const ya = new Set(filasDe(tabla).map(f => String(f.id)));
         for (let i = 0; i < filas.length; i++) {
-          if (ya.has(String(filas[i].id))) continue;
+          if (ya.has(String(filas[i].id))) {
+            if (tabla === 'registros' && reponerLibro(filas[i])) hechas.registros++;
+            continue;
+          }
           progreso(`${tabla}: ${i + 1} de ${filas.length}`);
           try { insertar(tabla, filas[i]); hechas[tabla]++; } catch (e) { avisos.push(`${tabla} ${filas[i].id}: ${e.message}`); }
         }
