@@ -62,7 +62,7 @@ export function crearTareas({ esc, render }) {
       <div class="wrap"><table class="tabla"><thead><tr><th>Tarea</th><th>Cuándo se ejecuta</th><th>Última ejecución</th><th>Resultado</th><th>Próxima</th></tr></thead><tbody>${filas}</tbody></table></div>
       <details style="margin-top:.8rem"><summary>Final del registro de los scripts (${reg.length} últimas líneas)</summary>
         <pre style="max-height:22rem;overflow:auto;font-size:.75rem;white-space:pre-wrap">${esc(reg.join('\n') || 'Sin registro todavía.')}</pre></details>
-      <p class="hint">Los datos salen del Programador de tareas de Windows de este PC. «Hecha» significa que Windows la dio por terminada sin error; el detalle de cada paso está en el registro de abajo. La tarea «Revisar consumo de Supabase» no aparece aquí: es de la app de Claude, no de Windows.</p>`;
+      <p class="hint">Los datos salen del Programador de tareas de Windows de este PC. «Hecha» significa que Windows la dio por terminada sin error; el detalle de cada paso está en el registro de abajo.</p>`;
   }
 
   document.addEventListener('click', (ev) => { if (ev.target.closest?.('[data-tareas-act="ref"]')) { E.cuando = 0; E.datos = null; cargar(); } });

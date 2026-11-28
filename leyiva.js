@@ -177,7 +177,7 @@ export function crearLeyIva(c) {
     LEY = cache() ?? null; // mientras llega, lo último guardado en este navegador
     const { data, error } = await db.from('leyes').select('*').eq('id', 'iva').maybeSingle();
     if (!error) { LEY = data ? { ...data.datos, nombre: data.nombre } : LEY; if (data) cache(LEY); }
-    else ST.msg = `No se pudo leer la tabla «leyes» (${error.message}). Ejecute supabase/06_leyes.sql en Supabase; mientras tanto la ley se guarda solo en este navegador.`;
+    else ST.msg = `No se pudo leer la tabla «leyes» (${error.message}). Mientras tanto la ley se guarda solo en este navegador.`;
     render();
   }
   const secs = () => LEY?.secciones ?? [];
@@ -219,7 +219,7 @@ export function crearLeyIva(c) {
       const ley = { nombre: 'Ley 37/1992, de 28 de diciembre, del Impuesto sobre el Valor Añadido', fuente: f.name, cargada: new Date().toISOString().slice(0, 10), secciones, exenciones: sacarExenciones(secciones) };
       const { error } = await db.from('leyes').upsert({ id: 'iva', nombre: ley.nombre, datos: ley, updated_at: new Date().toISOString() });
       cache(ley); LEY = ley;
-      ST.msg = error ? `Ley leída (${arts.length} artículos) pero NO se guardó en Supabase: ${error.message}. Ejecute supabase/06_leyes.sql; queda guardada solo en este navegador.` : `✔ ${f.name}: ${arts.length} artículos y ${ley.exenciones.length} exenciones leídas, guardadas para todos los usuarios.`;
+      ST.msg = error ? `Ley leída (${arts.length} artículos) pero NO se guardó en Drive: ${error.message}. Queda guardada solo en este navegador.` : `✔ ${f.name}: ${arts.length} artículos y ${ley.exenciones.length} exenciones leídas, guardadas para todos los usuarios.`;
     } catch (e) { ST.msg = `✘ ${f.name}: ${e.message}`; }
     render();
   }

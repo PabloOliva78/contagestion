@@ -1,5 +1,5 @@
 // Historial de cambios (bloque 11 · Administración): quién cambió qué y cuándo. Pestaña nueva, solo para administradores.
-// Lee la tabla `auditoria`, que rellenan los disparadores de supabase/08_auditoria.sql; no toca ninguna otra pestaña.
+// Lee el historial de cambios (tabla `auditoria`, que anota la capa de datos); no toca ninguna otra pestaña.
 export function crearHistorial({ db, S, esc, render, empNombre }) {
   const TIPOS = { prs: 'Impuestos presentados', prspdf: 'PDF de impuestos presentados', nominas: 'Nóminas', fundae: 'FUNDAE', ctacfg: 'Cuentas contables (ajustes)', siiquit: 'SII (facturas quitadas)',
     retclave: 'Retenciones (clave de línea)', m303: 'Modelo 303 (a mano)', m111: 'Modelo 111 (a mano)', m115: 'Modelo 115 (a mano)', m123: 'Modelo 123 (a mano)', liqiva: 'Libros de IVA (liquidado/automático)',
@@ -42,7 +42,7 @@ export function crearHistorial({ db, S, esc, render, empNombre }) {
 
   function vista() {
     cargar();
-    if (C.error === 'falta') return `<div class="aviso"><p>⚠ Falta activar el historial. Abre Supabase › SQL Editor, pega el contenido de <b>supabase/08_auditoria.sql</b> y pulsa Run (una sola vez). Después recarga esta pestaña.</p></div>`;
+    if (C.error === 'falta') return `<div class="aviso"><p>⚠ No se puede leer el historial de cambios. Recarga la página.</p></div>`;
     if (C.error) return `<div class="aviso"><p>⚠ ${esc(C.error)}</p></div>`;
     if (!C.filas) return '<p class="vacio">Cargando el historial…</p>';
     const q = F.q.trim().toLowerCase();

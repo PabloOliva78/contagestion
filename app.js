@@ -1,12 +1,13 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=600';
-import { crearModulos } from './modulos.js?v=575';
-import { limpiarCache as limpiarLibros } from './cachelibros.js?v=1';
-import { cargarRegistros, limpiarCacheRegistros } from './cacheregistros.js?v=1';
-const limpiarCache = () => { limpiarLibros(); limpiarCacheRegistros(); window.cliente?.olvidar(); };
+import { crearModulos } from './modulos.js?v=609';
+
+const limpiarCache = () => window.cliente?.olvidar(); // borra la copia local de las bases
+// Restos de las cachés de la versión anterior
+try { ['cg-cache-libros', 'cg-cache-registros'].forEach((n) => indexedDB.deleteDatabase(n)); } catch { /* sin almacenamiento */ }
 import { activarRedimension, activarCajas, activarAlineacion, activarImprimir } from './tablas.js?v=14';
-import { crearHistorial } from './historial.js?v=1';
+import { crearHistorial } from './historial.js?v=609';
 import { crearCopia } from './copia.js?v=1';
-import { crearTareas } from './tareas.js?v=1';
+import { crearTareas } from './tareas.js?v=609';
 import { crearExplicaciones } from './explicaciones.js?v=2';
 import { crearReglas } from './reglas.js?v=1';
 import { activarSubrayadoManual } from './subrayadoman.js?v=5';
@@ -88,11 +89,8 @@ const opts = (obj, sel) => Object.entries(obj)
   .map(([k, v]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
 
 // ---------- Datos ----------
-// La base devuelve como mucho 1.000 filas por consulta: los registros se piden por tandas (ordenados por id) hasta traerlos todos; si no, lo último que se guarda puede no aparecer
-const baseRegistros = (cols) => db.from('registros').select(cols).not('tipo', 'in', '(fact-E,fact-R,fact-prov,fact-cli,fact-tprov,sii-E,sii-R,may-mov,m592-mov,a22src,intra)').not('tipo', 'like', 'sii-raw-%');
-// Incremental: solo se bajan los registros nuevos o modificados (cacheregistros.js); si la caché falla se cargan todos como antes
-const pedirRegistros = () => cargarRegistros(uidActual, baseRegistros, pedirRegistrosTodos);
-async function pedirRegistrosTodos() {
+// Los registros se piden por tandas ordenadas por id; las facturas (libros de IVA y SII) pesan mucho y se piden aparte, solo al abrir su pestaña
+async function pedirRegistros() {
   const out = [];
   for (let d = 0; ; d += 1000) {
     const { data, error } = await db.from('registros').select('id,empresa_id,tipo,ejercicio,datos').not('tipo', 'in', '(fact-E,fact-R,fact-prov,fact-cli,fact-tprov,sii-E,sii-R,may-mov,m592-mov,a22src,intra)')
@@ -188,7 +186,7 @@ function renderPendiente() {
 // Pestañas agrupadas como en la aplicación de impuestos: id → [título, subtítulo, vista, soloAdmin]
 const GRUPOS = [
   // [título, pestañas, logo, subtítulo del panel]
-  ['1.- INFORMACIÓN TRIBUTARIA', ['cmg', 'it', 'r111', 'r115', 'r123', 'pres', 'liq', 'venc', 'calf', 'avisopl', 'iloc', 'dua', 'chkf', 'umbr','otros'],
+  ['1.- INFORMACIÓN TRIBUTARIA', ['cmg', 'it', 'r111', 'r115', 'r123', 'pres', 'liq', 'venc', 'calf', 'iloc', 'dua', 'chkf', 'umbr','otros'],
     'aeat', 'Modelos presentados, liquidaciones, pagos y calendario.'],
   ['2.- INFORMACIÓN REGISTRO MERCANTIL', ['dreg', 'trl', 'acc', 'rmca', 'rmesc', 'rmactas', 'rmsocios', 'rmlibros', 'rmobl'],
     'rm', 'Datos registrales, titularidad, cuentas depositadas, actas, socios y libros.'],
@@ -207,24 +205,16 @@ const GRUPOS = [
   ['ASISTENTE', ['cierre', 'exped', 'notif', 'reqres', 'vies', 'camblib', 'plazoded', 'devol', 'simfis', 'espejo', 'reglas'], 'conc', 'Cierre y expediente, notificaciones y requerimientos, controles de IVA, simulador, espejo del grupo y reglas aprendidas.'],
 ];
 // Pestañas de conciliación: su botón de imprimir saca el resumen en A4 apaisado, ajustado a una hoja
-const CONC_TABS = new Set(['au111', 'au115', 'au123', 'au303', 'ivadif', 'c349i', 'c202', 'c200', 'c592', 'c583', 'c232', 'cruce', 'c631', 'chklib', 'cva', 'conc', 'rsop', 'adif', 'cis', 'concall', 'certret', 'concsiie', 'concsiir', 'cssoc', 'm303', 'm111', 'm200', 'c47', 'c465', 'c640', 'c642', 'ssconc']);
+const CONC_TABS = new Set(['au111', 'au115', 'au123', 'au303', 'ivadif', 'c349i', 'c202', 'c200', 'c592', 'c583', 'c232', 'cruce', 'c631', 'chklib', 'cva', 'conc', 'rsop', 'adif', 'cis', 'concall', 'certret', 'concsiie', 'concsiir', 'cssoc']);
 const TABS = {
   calf: ['Calendario Fiscal', 'Plazos y domiciliaciones', () => vistaObligaciones()],
   chkf: ['Checking Fiscal', 'Obligaciones, plazos y límites', () => vistaObligaciones({ area: 'fiscal' })],
   rmobl: ['Plazos registrales', 'Libros y depósito de cuentas', () => vistaObligaciones({ area: 'mercantil' })],
   ficha: ['Ficha de la empresa', 'Datos y resumen', () => vistaFicha()],
   opemp: ['Opciones Empresa', 'Sigla, tipo, programa, banco y logo', () => vistaEmpresas()],
-  m303: ['303 IVA', '4700 · 4750 · 472 · 477', () => vistaConciliaciones(['4700', '4750', '472', '477'])],
-  m111: ['111 · 115 · 123', 'Retenciones · 4751', () => vistaConciliaciones(['4751'])],
-  m200: ['200 · 202 Sociedades', '4752 · 473 · 474', () => vistaConciliaciones(['4752', '473', '474'])],
-  c47: ['Grupo 47', 'Administraciones Públicas', () => vistaConciliaciones(['47'])],
-  c465: ['465', 'Remuneraciones pendientes de pago', () => vistaConciliaciones(['465'])],
-  c640: ['640', 'Sueldos y salarios', () => vistaConciliaciones(['640'])],
-  c642: ['642', 'Seguridad Social a cargo de la empresa', () => vistaConciliaciones(['642'])],
-  ssconc: ['Nóminas y Seguridad Social', '476 · 465 · 640 · 642', () => vistaConciliaciones(['476', '465', '640', '642'])],
   ssobl: ['Obligaciones laborales', 'RLC/RNT y nóminas', () => vistaObligaciones({ area: 'laboral' })],
   concall: ['Todas las conciliaciones', 'Todas las cuentas', () => vistaConciliaciones()],
-  vistas: ['Vistas', 'Menú: bloques arriba o a la izquierda', () => vistaVistas()],
+  vistas: ['Vistas', 'Tipo de letra', () => vistaVistas()],
   usuarios: ['Usuarios y roles', 'Accesos y empresas', () => vistaUsuarios(), true],
 };
 const AREA_TAB = { chkf: 'fiscal', rmobl: 'mercantil', ssobl: 'laboral' };
@@ -245,9 +235,7 @@ const badgeConc = (cuentas) => {
 const BADGES_APP = {
   calf: () => pendObl(''), chkf: () => pendObl('fiscal'), rmobl: () => pendObl('mercantil'), ssobl: () => pendObl('laboral'),
   ficha: () => ({ t: 'Por empresa' }), opemp: () => ({ t: `${S.empresas.length} empresas` }),
-  m303: () => badgeConc(['4700', '4750', '472', '477']), m111: () => badgeConc(['4751']), m200: () => badgeConc(['4752', '473', '474']),
-  c47: () => badgeConc(['47']), c465: () => badgeConc(['465']), c640: () => badgeConc(['640']), c642: () => badgeConc(['642']),
-  ssconc: () => badgeConc(['476', '465', '640', '642']), concall: () => badgeConc(null),
+  concall: () => badgeConc(null),
   usuarios: () => ({ t: `${S.usuarios.length} usuarios` }),
 };
 const insignia = (id) => {
@@ -264,29 +252,19 @@ function gruposVisibles() {
     .filter((g) => g.ids.length);
 }
 function vistaVistas() {
-  const v = vistaMenu();
-  const op = (k, tit, txt) => `<label class="vistas-chk"><input type="radio" name="vistaMenu" data-vista="${k}"${v === k ? ' checked' : ''}> <b>${tit}</b></label>
-    <p class="hint">${txt}</p>`;
-  return `<section class="dsec"><h3>Vista del menú</h3>
-    ${op('c', 'Vista de siempre', 'Los bloques van en la fila de arriba y su panel de pestañas sale debajo.')}
-    ${op('n', 'Vista nueva', 'Los bloques van como píldoras en la barra izquierda y, al pulsar uno, sus pestañas salen arriba, centradas, también como píldoras.')}
-    ${op('d', 'Vista clara', 'Diseño claro: cabecera a todo el ancho con el logo de la empresa, botonera blanca a la izquierda y las pestañas del bloque como tarjetas sobre el contenido.')}
-    <p class="hint">La elección se recuerda en este navegador.</p></section>
-    <section class="dsec"><h3>Tipo de letra</h3>
-    ${LETRAS.map(([id, nombre]) => `<label class="vistas-chk"><input type="radio" name="letraApp" data-letra="${id}"${letraApp() === id ? ' checked' : ''}> <b${id.startsWith('lm-') ? ` class="letra-muestra" style="font-family:'LM-${id.slice(3)}'"` : ''}>${nombre}</b></label>`).join('')}
-    <p class="hint">«Libro Mayor» es letra propia de la aplicación; «Are You Freakin' Serious» es de Misti's Fonts (www.mistifonts.com). Se aplica a toda la aplicación, en cualquier vista; los importes y porcentajes de las tablas se quedan con la letra normal para que se lean bien (con Pathway Gothic, los importes también usan esa letra).</p>
+  return `<section class="dsec"><h3>Tipo de letra</h3>
+    ${LETRAS.map(([id, nombre]) => `<label class="vistas-chk"><input type="radio" name="letraApp" data-letra="${id}"${letraApp() === id ? ' checked' : ''}> <b>${nombre}</b></label>`).join('')}
+    <p class="hint">Pathway Gothic es una letra estrecha, para que quepan más datos. Se aplica a toda la aplicación.</p>
     <p class="hint">La elección se recuerda en este navegador.</p></section>`;
 }
-// Tipo de letra (se elige en Administración › Vistas): '' = la normal; 'ayfs' = «Are You Freakin' Serious»; 'lm-…' = «Libro Mayor» (letra propia, 5 variantes)
-const LETRAS = [['', 'Letra normal'], ['pathway', 'Pathway Gothic (compacta, la de partida)'], ['lm-redonda', 'Libro Mayor Redonda'], ['lm-fina', 'Libro Mayor Fina'], ['lm-ancha', 'Libro Mayor Ancha'], ['lm-tecnica', 'Libro Mayor Técnica'], ['lm-cursiva', 'Libro Mayor Cursiva'], ['ayfs', "Are You Freakin' Serious"]];
+// Tipo de letra (se elige en Administración › Vistas): '' = la normal
+const LETRAS = [['', 'Letra normal'], ['pathway', 'Pathway Gothic (compacta, la de partida)']];
 const letraApp = () => { try { const v = localStorage.getItem('imp-letra'); if (v === null) return 'pathway'; return LETRAS.some(([id]) => id === v) ? v : ''; } catch { return 'pathway'; } };
 const aplicarLetra = () => { const cl = document.body.classList; [...cl].filter((c) => c.startsWith('letra-')).forEach((c) => cl.remove(c)); if (letraApp()) cl.add('letra-' + letraApp()); };
 aplicarLetra();
-// Vista del menú (se elige en Administración › Vistas): 'c' = la de siempre (bloques arriba); 'n' = bloques a la izquierda y pestañas en píldoras arriba; 'd' = como la nueva, con el diseño claro
-const vistaMenu = () => { try { const v = localStorage.getItem('imp-vista'); return ['c', 'n', 'd'].includes(v) ? v : localStorage.getItem('imp-menuNuevo') === '1' ? 'n' : 'c'; } catch { return 'c'; } };
-// en móvil y tablet (clase «movil», ver movil.js) los bloques van siempre en el menú lateral, aunque en el ordenador se use la vista de siempre
-const menuNuevo = () => vistaMenu() !== 'c' || document.documentElement.classList.contains('movil');
-const vistaClara = () => vistaMenu() === 'd';
+// Los bloques van en la barra izquierda y las pestañas del bloque como tarjetas sobre el contenido (diseño claro)
+const menuNuevo = () => true;
+const vistaClara = () => true;
 // Nombres cortos de los bloques en la vista clara (mismo orden que GRUPOS)
 const GRUPOS_CORTO = ['Información tributaria', 'Registro Mercantil', 'Información empresa', 'Modelos tributarios', 'Cuentas contables', 'SII', 'Estados financieros',
   'Conciliaciones fiscales', 'Seguridad Social', 'Exenciones y leyes', 'Administración', 'Proveedores', 'CBAM', 'Asistente'];
@@ -304,15 +282,6 @@ function tabsNav() {
   const grupos = gruposVisibles();
   // vista nueva: las pestañas quedan fijas arriba y siempre visibles (las del bloque pulsado o, si no, las del bloque de la pestaña abierta)
   const abierto = grupos.find((g) => g.i === S.grp) ?? (menuNuevo() ? grupos.find((g) => g.ids.includes(S.tab)) : null);
-  if (!menuNuevo()) { // vista de siempre: fila de bloques arriba y su panel de pestañas debajo
-    const nombre = (t) => { const s = t.replace(/^\d+\.-\s*/, ''); return s.charAt(0) + s.slice(1).toLowerCase(); };
-    return `<div class="tabs-wrap"><nav class="tabs" style="--ng:${grupos.length}">${grupos.map((g) => `<button class="gpill${g.ids.includes(S.tab) ? ' act' : ''}${S.grp === g.i ? ' abierto' : ''}" data-grp="${g.i}">
-      ${iconoGrupo(g.ico)}<span><b>${esc(g.tit)} ▾</b>${g.ids.includes(S.tab) ? `<small>${esc(TABS[S.tab][0])}</small>` : ''}</span></button>`).join('')}</nav>
-    ${abierto ? `<div class="gpanel" style="--emp:${S.sel ? M.colorEmp(S.sel) : '#14286a'}"><div class="gpanel-h"><span class="gpanel-ico">${iconoGrupo(abierto.ico)}</span>
-      <div><b>${esc(nombre(abierto.tit))}</b><small>${esc(abierto.sub)}</small></div></div>
-      <div class="tiles">${abierto.ids.map((id) => `<button class="tile${id === S.tab ? ' on' : ''}" data-tab="${id}">
-        <b>${esc(TABS[id][0])}</b><small>${esc(TABS[id][1])}</small>${insignia(id)}</button>`).join('')}</div></div>` : ''}</div>`;
-  }
   // vista nueva: las pestañas del bloque abierto salen solas, como píldoras, arriba y centradas (sin panel detrás)
   const c = abierto ? tpCfg(abierto.i) : null, rz = '<span class="tp-rz w" data-tprz="w" title="Arrastra para cambiar el ancho de todas las pestañas del bloque (doble clic: restablecer)"></span><span class="tp-rz t" data-tprz="t" title="Arrastra para cambiar el tamaño del texto de todas las pestañas del bloque (doble clic: restablecer)"></span>';
   return `<div class="tabs-wrap tw-nuevo">${abierto ? `<div class="tpills${abierto.ids.length > 6 ? ' compacto' : ''}${c.w ? ' fijo' : ''}${c.a === 'l' ? ' al-l' : c.a === 'r' ? ' al-r' : ''}" data-g="${abierto.i}" style="${c.w ? `--pw:${c.w}px;` : ''}--pt:${c.t};--emp:${S.sel ? M.colorEmp(S.sel) : '#14286a'}">${abierto.ids.map((id) => `<button class="tpill${id === S.tab ? ' on' : ''}" data-tab="${id}">
@@ -1087,7 +1056,6 @@ async function conProgreso(fn, files) {
 root.addEventListener('change', (ev) => {
   const t = ev.target;
   if (t.dataset?.letra !== undefined) { try { localStorage.setItem('imp-letra', t.dataset.letra); } catch { /* sin almacenamiento */ } aplicarLetra(); return render(); }
-  if (t.dataset?.vista !== undefined) { try { localStorage.setItem('imp-vista', t.dataset.vista); } catch { /* sin almacenamiento */ } S.grp = -1; return render(); }
   if (t.id === 'carpetaIn') { const fs = [...t.files]; t.value = ''; return void conProgreso(M.cargarPdfs, fs); }
   if (t.dataset.fc) return void M.setFc(t.dataset.fc, t.value);
   if (t.dataset.prs) return void M.guardarPrs(t.dataset.prs, t.value);
@@ -1174,18 +1142,6 @@ root.addEventListener('click', (ev) => { if (ev.target.closest?.('[data-tprz]') 
 root.addEventListener('dblclick', (ev) => {
   const h = ev.target.closest?.('[data-tprz]'); if (!h) return;
   const i = Number(h.closest('.tpills').dataset.g); if (TP[i]) { delete TP[i][h.dataset.tprz]; tpGuarda(); } refrescarTabs();
-});
-// Vista de siempre: al pasar el ratón por un bloque se abre su panel; en la vista nueva (píldoras a la izquierda) solo se abre al pulsar
-let cierraGrp;
-root.addEventListener('mouseover', (ev) => {
-  if (menuNuevo()) return;
-  const p = ev.target.closest?.('.gpill');
-  if (ev.target.closest?.('.tabs-wrap')) clearTimeout(cierraGrp);
-  if (p && S.grp !== Number(p.dataset.grp)) { S.grp = Number(p.dataset.grp); refrescarTabs(); }
-});
-root.addEventListener('mouseout', (ev) => {
-  if (menuNuevo() || S.grp < 0 || !ev.target.closest?.('.tabs-wrap') || ev.relatedTarget?.closest?.('.tabs-wrap')) return;
-  cierraGrp = setTimeout(() => { S.grp = -1; refrescarTabs(); }, 250);
 });
 // Ctrl+V sobre el recuadro de Entrada Información: captura de pantalla o texto copiado de Excel
 root.addEventListener('paste', (ev) => { if (ev.target.closest?.('[data-asipega]')) M.asiPegar(ev); });

@@ -124,7 +124,7 @@ export function crearReglFac(c) {
       const ley = { nombre: 'Real Decreto 1619/2012, de 30 de noviembre, por el que se aprueba el Reglamento por el que se regulan las obligaciones de facturación', fuente: f.name, cargada: new Date().toISOString().slice(0, 10), secciones };
       const { error } = await db.from('leyes').upsert({ id: 'rfac', nombre: ley.nombre, datos: ley, updated_at: new Date().toISOString() });
       cache(ley); LEY = ley;
-      ST.msg = error ? `Reglamento leído (${arts.length} artículos) pero NO se guardó en Supabase: ${error.message}. Queda guardado solo en este navegador.` : `✔ ${f.name}: ${arts.length} artículos y ${secciones.length - arts.length} disposiciones leídos, guardados para todos los usuarios.`;
+      ST.msg = error ? `Reglamento leído (${arts.length} artículos) pero NO se guardó en Drive: ${error.message}. Queda guardado solo en este navegador.` : `✔ ${f.name}: ${arts.length} artículos y ${secciones.length - arts.length} disposiciones leídos, guardados para todos los usuarios.`;
     } catch (e) { ST.msg = `✘ ${f.name}: ${e.message}`; }
     render();
   }

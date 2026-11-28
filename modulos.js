@@ -11,7 +11,6 @@ import { crearModelos2 } from './modelos2.js?v=13';
 import { crearModelos3 } from './modelos3.js?v=6';
 import { crearCierre } from './cierre.js?v=5';
 import { crearExpediente } from './expediente.js?v=1';
-import { crearAvisoPlazos } from './avisoplazos.js?v=1';
 import { crearRequerim } from './requerim.js?v=1';
 import { crearSimulador } from './simulador.js?v=1';
 import { crearEspejo } from './espejo.js?v=1';
@@ -33,8 +32,8 @@ import { abrirD365, precalentarD365, listarLibrosD365, bajarLibroD365 } from './
 import { leer200 } from './pdf200.js?v=1';
 import { crearConciliaciones } from './conciliaciones.js?v=31';
 import { crearEstados } from './estados.js?v=4';
-import { crearLeyIva } from './leyiva.js?v=14';
-import { crearReglFac } from './reglfac.js?v=4';
+import { crearLeyIva } from './leyiva.js?v=609';
+import { crearReglFac } from './reglfac.js?v=609';
 import { ficheroAeat, bytesLatin1 } from './ficherosaeat.js?v=1';
 
 export function crearModulos(c) {
@@ -1557,8 +1556,7 @@ export function crearModulos(c) {
       }
       const err = await guardarRegistro(ex, { ...(ex ? {} : { id: crypto.randomUUID() }), empresa_id: empresaId, tipo, ejercicio: null, datos: { filas: fl } });
       if (err) {
-        alert(/statement timeout/i.test(err) ? 'La base de datos ha tardado demasiado en guardar el libro (es muy grande). Amplía el tiempo máximo de las consultas: ejecuta supabase/05_timeout.sql en el editor SQL de Supabase.'
-          : /lock timeout/i.test(err) ? 'La base de datos estaba ocupada guardando este mismo libro y ha cancelado el guardado. Espera unos segundos y repite el cambio. Si se repite, ejecuta supabase/07_lock_timeout.sql en el editor SQL de Supabase.' : err);
+        alert(err);
         return false;
       }
       MCTRL.registrarCambios(tipo, empresaId, antesR, fl);
@@ -1601,7 +1599,7 @@ export function crearModulos(c) {
       if (!confirm(`¿Pasar esta línea al libro de ${otro === 'R' ? 'recibidas' : 'emitidas'}?`)) return;
       const cuenta = document.getElementById('fcCuenta'); if (cuenta) cuenta.textContent = 'Moviendo la línea… los libros grandes tardan unos segundos';
       const { data, error } = await db.from('registros').select('id,datos').eq('empresa_id', S.sel).eq('tipo', 'fact-' + otro).maybeSingle();
-      if (error) return void alert(/statement timeout/i.test(error.message) ? 'La base de datos ha tardado demasiado: ejecuta supabase/05_timeout.sql en el editor SQL de Supabase.' : error.message);
+      if (error) return void alert(error.message);
       if (!(await reemplazarGrande('fact-' + otro, S.sel, [...(data?.datos?.filas ?? []), { ...l, sentido: otro }], data))) return render();
       nuevo = arr.filter((_, j) => j !== i);
       if (!(await reemplazarGrande(tipo, S.sel, nuevo))) { alert('La línea ya está en el otro libro, pero no se ha podido quitar de este: quítala a mano para que no quede repetida.'); GR.delete(`fact-${otro}|${S.sel}`); }
@@ -5929,8 +5927,6 @@ export function crearModulos(c) {
   // Expediente de cierre y aviso de plazos por correo: pestañas nuevas
   const MEXP = crearExpediente({ S, esc, render, empresa, obDelMes, estadoOb, hoyUtc, cierre: M11, resumenConc: M8.resumenPeriodo, resumenIntra: M4.intraResumen, tituloTab: (id) => tabs[id]?.[0] ?? id ?? '' });
   Object.assign(tabs, MEXP.tabs);
-  const MAVI = crearAvisoPlazos({ db, S, esc, render, eventosCal, hoyUtc });
-  Object.assign(tabs, MAVI.tabs);
   const M12 = crearSiiPlazo({ db, S, esc, render, empresa }); // Plazo SII de 4 días (bloque 6): pestaña nueva que solo lee
   Object.assign(tabs, M12.tabs);
   const M13 = crearModelo347({ S, esc, render, empresa, grande, normNif }); // Modelo 347 (bloque 4): pestaña nueva que solo lee los libros
