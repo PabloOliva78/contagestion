@@ -138,6 +138,8 @@
 
   const cliente = window.Nube.crearNube({
     fetch: window.fetch.bind(window), motor, pedirToken, avisar, cache, progreso,
+    // Se han combinado cambios hechos en otra sesión: la aplicación vuelve a leerlos.
+    fusionado: () => window.dispatchEvent(new Event('nube-cambios')),
     carpeta: window.CONFIG.carpeta, direccion: location.origin + location.pathname
   });
   window.cliente = cliente;

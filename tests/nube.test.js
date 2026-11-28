@@ -104,10 +104,11 @@ test('usuarios y roles', async () => {
   await b.sincronizar();
   assert.strictEqual(b.pendiente(), false);
 
-  // El administrador no pisa lo que ha guardado el gestor.
+  // El administrador no pisa lo que ha guardado el gestor: se combina.
   await bien(db.from('empresas').update({ notas: 'x' }).eq('id', e.id));
   await db.sincronizar();
-  assert.strictEqual(db.pendiente(), true);
+  assert.strictEqual(db.pendiente(), false);
+  assert.strictEqual((await bien(db.from('registros').select('*'))).length, 1);
 
   const admin = await entrar(f);
   await bien(admin.from('profiles').update({ activo: false }).eq('id', OTRO));
@@ -196,6 +197,45 @@ test('un libro que no llegó a subirse no bloquea y se repone al importar', asyn
   assert.strictEqual(r.hechas.registros, 1);
   const fin = await entrar(f);
   assert.deepStrictEqual((await bien(fin.from('registros').select('datos').eq('id', 'r-2').single())).datos.filas, [7]);
+});
+
+test('dos sesiones: se combinan los cambios y solo se avisa si chocan', async () => {
+  const f = crearFalso(), { db: a, e } = await conEmpresa(f);
+  await bien(a.from('registros').insert([
+    { id: 'r1', empresa_id: e.id, tipo: 'prs', datos: { v: 1 } },
+    { id: 'r2', empresa_id: e.id, tipo: 'prs', datos: { v: 1 } },
+    { id: 'r3', empresa_id: e.id, tipo: 'prs', datos: { v: 1 } },
+    { id: 'l1', empresa_id: e.id, tipo: 'fact-E', datos: { filas: [1] } }
+  ]));
+  await bien(a.from('leyes').upsert({ id: 'iva', nombre: 'Ley', datos: {} }));
+  await a.sincronizar();
+  const b = await entrar(f);
+
+  await bien(a.from('registros').update({ datos: { v: 'a' } }).eq('id', 'r1'));
+  await bien(a.from('registros').delete().eq('id', 'r3'));
+  await bien(a.from('registros').update({ datos: { filas: [2] } }).eq('id', 'l1'));
+  await bien(a.from('leyes').upsert({ id: 'rf', nombre: 'Reglamento', datos: {} }));
+  await a.sincronizar();
+
+  await bien(b.from('registros').update({ datos: { v: 'b' } }).eq('id', 'r2'));
+  await bien(b.from('registros').insert({ id: 'r4', empresa_id: e.id, tipo: 'prs', datos: { v: 'b' } }));
+  await bien(b.from('leyes').upsert({ id: 'cc', nombre: 'Otra', datos: {} }));
+  await b.sincronizar();
+  assert.strictEqual(b.pendiente(), false);
+
+  const c = await entrar(f);
+  const filas = await bien(c.from('registros').select('id,datos').order('id'));
+  assert.deepStrictEqual(filas.map(r => [r.id, r.datos.v || r.datos.filas[0]]), [['l1', 2], ['r1', 'a'], ['r2', 'b'], ['r4', 'b']]);
+  assert.strictEqual((await bien(c.from('leyes').select('*'))).length, 3);
+  assert.deepStrictEqual((await bien(b.from('registros').select('datos').eq('id', 'l1').single())).datos.filas, [2], 'relee el libro cambiado');
+
+  // La misma fila cambiada en las dos: se avisa y no se pisa.
+  await bien(c.from('registros').update({ datos: { v: 'c' } }).eq('id', 'r1'));
+  await c.sincronizar();
+  await bien(b.from('registros').update({ datos: { v: 'otra' } }).eq('id', 'r1'));
+  await b.sincronizar();
+  assert.strictEqual(b.pendiente(), true);
+  assert.strictEqual((await bien((await entrar(f)).from('registros').select('datos').eq('id', 'r1').single())).datos.v, 'c');
 });
 
 test('borrar empresa e importar copia', async () => {

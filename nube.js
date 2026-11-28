@@ -81,6 +81,40 @@
     return salida;
   }
 
+  // ---------- Combinar cambios de dos sesiones ----------
+  // "foto" es cómo estaban las filas la última vez que se leyeron o guardaron: dice quién ha cambiado cada una.
+  const huella = f => JSON.stringify(Object.assign({}, f, { updated_at: undefined }));
+  const fotografiar = tablas => new Map(Object.entries(tablas).map(([t, filas]) => [t, new Map(filas.map(f => [String(f.id), huella(f)]))]));
+  const choque = () => fallo('Otro usuario o equipo ha cambiado el mismo dato. Recargue la página para ver sus cambios.', 'conflicto');
+
+  function fusionar(tabla, antes = new Map(), local = [], remoto = []) {
+    // Las dos sesiones han tocado la misma fila: en los datos comunes gana la más reciente; el resto se avisa.
+    const disputa = (l, r) => {
+      if (tabla === 'archivos' || tabla === 'auditoria') return r;
+      if (COMUNES.includes(tabla) && l && r) return String(l.updated_at || '') > String(r.updated_at || '') ? l : r;
+      throw choque();
+    };
+    const mias = new Map(local.map(f => [String(f.id), f])), suyas = new Set(), salida = [];
+    for (const r of remoto) {
+      const id = String(r.id), l = mias.get(id), a = antes.get(id), hr = huella(r);
+      suyas.add(id);
+      if (!l) {
+        if (a === undefined) salida.push(r);                         // nueva en la otra sesión
+        else if (a !== hr && tabla !== 'archivos') salida.push(disputa(null, r)); // borrada aquí, cambiada allí
+      } else if (huella(l) === hr || a === hr) salida.push(l);       // solo ha cambiado aquí (o nadie)
+      else if (a === huella(l)) salida.push(r);                      // solo ha cambiado allí
+      else salida.push(disputa(l, r));
+    }
+    for (const l of local) {
+      const id = String(l.id), a = antes.get(id);
+      if (suyas.has(id)) continue;
+      if (a === undefined) salida.push(l);                           // nueva aquí
+      else if (a !== huella(l) && tabla !== 'auditoria') salida.push(disputa(l, null)); // borrada allí, cambiada aquí
+    }
+    if (tabla !== 'auditoria') return salida;
+    return salida.sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))).slice(-HISTORIAL_MAX);
+  }
+
   // opciones: fetch, motor() -> sql.js, pedirToken() -> {token, caduca}, carpeta, avisar(estado), espera (ms),
   // cache (opcional): copia local de las bases { leer(id) -> {revision, bytes}, guardar(id, revision, bytes), borrar() }
   function crearNube(opciones) {
@@ -204,12 +238,14 @@
     async function subirBase(u, tablas, nombre, padre, marca) {
       const contenido = escribirSqlite(SQL, tablas);
       const bytes = new Blob([contenido]);
+      const foto = u.foto ? fotografiar(tablas) : null;
       if (!u.fichero) {
         const m = { name: nombre, mimeType: SQLITE, parents: [padre] };
         if (marca) m.appProperties = marca;
         const f = await crearFichero(m, bytes, SQLITE);
         u.fichero = f.id;
         u.revision = f.headRevisionId;
+        if (foto) u.foto = foto;
         await guardarCopia(u.fichero, u.revision, contenido);
         return;
       }
@@ -217,6 +253,7 @@
       if (actual.trashed) throw fallo('El fichero está en la papelera de Google Drive.', 'noexiste');
       if (actual.headRevisionId !== u.revision) throw fallo('Otro usuario o equipo ha guardado antes. Recargue la página para ver sus cambios.', 'conflicto');
       u.revision = (await actualizarFichero(u.fichero, bytes, SQLITE)).headRevisionId;
+      if (foto) u.foto = foto;
       await guardarCopia(u.fichero, u.revision, contenido);
     }
 
@@ -225,7 +262,7 @@
       const tablas = {};
       TABLAS.forEach(t => (tablas[t] = []));
       tablas.archivos = [];
-      return { id: idEmpresa, carpeta: null, fichero: null, revision: null, propia: true, editable: true, tablas, libros: new Map() };
+      return { id: idEmpresa, carpeta: null, fichero: null, revision: null, propia: true, editable: true, tablas, libros: new Map(), foto: new Map() };
     }
 
     async function cargarTodo() {
@@ -252,6 +289,7 @@
         const u = unidadVacia(e.id);
         Object.assign(u, { marcada: true, carpeta: c.id, fichero: base.id,revision: base.headRevisionId, propia: !!c.ownedByMe, editable: !!(base.capabilities && base.capabilities.canEdit) });
         Object.assign(u.tablas, tablas);
+        u.foto = fotografiar(u.tablas);
         // Los libros grandes se descargan solo cuando se consultan.
         for (const r of u.tablas.registros) {
           if (!r._libro) continue;
@@ -262,13 +300,13 @@
       }
       empresas = nuevas;
 
-      comun = { fichero: null, revision: null, tablas: { leyes: [], avisos_plazos: [] } };
+      comun = { fichero: null, revision: null, tablas: { leyes: [], avisos_plazos: [] }, foto: new Map() };
       comunes = [];
       const ficherosComunes = await listar("appProperties has { key='contagestion' and value='comun' } and trashed = false");
       const contenidos = await enParalelo(ficherosComunes, 4, f => bajarBase(f.id, f.headRevisionId));
       for (const [i, f] of ficherosComunes.entries()) {
         const tablas = leerSqlite(SQL, contenidos[i]);
-        if (f.ownedByMe && !comun.fichero) Object.assign(comun, { fichero: f.id, revision: f.headRevisionId, tablas: Object.assign(comun.tablas, tablas) });
+        if (f.ownedByMe && !comun.fichero) Object.assign(comun, { fichero: f.id, revision: f.headRevisionId, tablas: Object.assign(comun.tablas, tablas), foto: fotografiar(tablas) });
         else if (!f.ownedByMe) comunes.push({ fichero: f.id, tablas });
       }
 
@@ -362,17 +400,71 @@
       const u = empresas.get(id);
       if (!u) return;
       await asegurarEmpresa(u);
-      await subirBase(u, u.tablas, 'datos.sqlite', u.carpeta);
+      await combinando(() => subirBase(u, u.tablas, 'datos.sqlite', u.carpeta), () => fusionarEmpresa(u));
+    }
+    // Si otra sesión ha guardado antes, se combinan sus cambios con los de aquí y se vuelve a intentar.
+    async function combinando(subir, combinar) {
+      for (let intento = 1; ; intento++) {
+        try {
+          return await subir();
+        } catch (e) {
+          if (e.code !== 'conflicto' || intento > 3) throw e;
+          await combinar();
+        }
+      }
+    }
+    async function leerActual(u) {
+      const meta = await (await pedir(`${ruta(u.fichero)}?fields=headRevisionId`)).json();
+      return { revision: meta.headRevisionId, tablas: leerSqlite(SQL, await bajar(u.fichero)) };
+    }
+    function aplicarFusion(u, actual, nombres) {
+      // Primero se calcula todo: si hay un choque no se cambia nada.
+      const unidas = nombres.map(t => [t, fusionar(t, u.foto.get(t), u.tablas[t], actual.tablas[t])]);
+      unidas.forEach(([t, filas]) => (u.tablas[t] = filas));
+      u.foto = fotografiar(actual.tablas);
+      u.revision = actual.revision;
+    }
+    async function fusionarEmpresa(u) {
+      const actual = await leerActual(u);
+      const ficheros = await listar(`${comillas(u.carpeta)} in parents and trashed = false`);
+      aplicarFusion(u, actual, [...TABLAS, 'archivos']);
+      const vivos = new Set();
+      for (const r of u.tablas.registros) {
+        if (!r._libro) continue;
+        vivos.add(r.id);
+        const f = ficheros.find(x => x.name === 'libro-' + r.id + '.sqlite');
+        const libro = u.libros.get(r.id);
+        // Un libro cambiado en la otra sesión se vuelve a leer, salvo que aquí tenga cambios pendientes.
+        if (!libro || (f && libro.revision !== f.headRevisionId && !sucias.has('b|' + u.id + '|' + r.id))) {
+          u.libros.set(r.id, { fichero: f ? f.id : null, revision: f ? f.headRevisionId : null, datos: undefined });
+        }
+      }
+      for (const id of [...u.libros.keys()]) if (!vivos.has(id)) u.libros.delete(id);
+      if (opciones.fusionado) opciones.fusionado();
     }
     async function subirLibro(idE, idR) {
       const u = empresas.get(idE);
       const libro = u && u.libros.get(idR);
       if (!libro || libro.datos === undefined) return;
       await asegurarEmpresa(u);
-      await subirBase(libro, { libro: [{ id: idR, datos: libro.datos }] }, 'libro-' + idR + '.sqlite', u.carpeta);
+      await combinando(
+        () => subirBase(libro, { libro: [{ id: idR, datos: libro.datos }] }, 'libro-' + idR + '.sqlite', u.carpeta),
+        async () => {
+          // Un libro no se puede combinar: solo se sigue si en Drive ya está igual que aquí.
+          const actual = await leerActual(libro);
+          const suyo = ((actual.tablas.libro || [])[0] || {}).datos;
+          if (JSON.stringify(suyo) !== JSON.stringify(libro.datos)) throw choque();
+          libro.revision = actual.revision;
+        });
     }
     async function subirComun() {
-      await subirBase(comun, comun.tablas, 'comun.sqlite', await raiz(), { contagestion: 'comun' });
+      const padre = await raiz();
+      await combinando(
+        () => subirBase(comun, comun.tablas, 'comun.sqlite', padre, { contagestion: 'comun' }),
+        async () => {
+          aplicarFusion(comun, await leerActual(comun), COMUNES);
+          if (opciones.fusionado) opciones.fusionado();
+        });
     }
 
     async function cargarLibro(u, r) {

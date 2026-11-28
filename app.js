@@ -135,6 +135,10 @@ async function run(promesa) {
   return true;
 }
 
+// Cambios llegados de otra sesión (la capa de datos ya los ha combinado): se vuelven a leer y se redibuja
+let tCambios = 0;
+window.addEventListener('nube-cambios', () => { clearTimeout(tCambios); tCambios = setTimeout(async () => { if (!S.perfil?.activo || S.cargando) return; await cargar(); render(); }, 1500); });
+
 // ---------- Arranque / sesión ----------
 async function boot() {
   const { data: { session } } = await db.auth.getSession();
