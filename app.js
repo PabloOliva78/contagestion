@@ -419,6 +419,7 @@ function render() {
         <input type="file" id="carpetaIn" webkitdirectory multiple hidden>
         <span class="hint" id="pdfEstado"></span>` : ''}
       <div class="lat-ctl">
+      <div class="exp-c no-print"><button class="small" data-act="buscar" title="Buscar una pantalla (Ctrl+K)" style="grid-column:1 / -1;flex:1">🔍 Buscar pantalla (Ctrl+K)</button></div>
       <div class="zoom-c no-print" title="Tamaño de esta pestaña y de sus tablas (cada pestaña guarda el suyo)"><span>Tamaño pestaña</span><button data-zoom="-" title="Reducir">−</button><button data-zoom="0" title="Volver al 100 %">${Math.round(zoomDe() * 100)} %</button><button data-zoom="+" title="Aumentar">+</button></div>
       <div class="zoom-c no-print" title="Ajusta esta pestaña a la pantalla (un solo zoom para toda la pestaña, que se recuerda). Vuelve a pulsarlo para quitarlo."><span>Ajustar a pantalla</span><button data-zoom="ancho" class="${S.ajustes[S.tab] === 'ancho' ? 'on' : ''}" title="Que quepa en ancho">↔ Ancho</button><button data-zoom="pantalla" class="${S.ajustes[S.tab] === 'pantalla' ? 'on' : ''}" title="Que quepa en ancho y en alto, sin barras">⤢ Pantalla</button></div>
       ${menuNuevo() ? (() => { const gs = gruposVisibles(), g = gs.find((x) => x.i === S.grp) ?? gs.find((x) => x.ids.includes(S.tab)), a = g ? (tpCfg(g.i).a ?? 'c') : 'c';
@@ -957,22 +958,36 @@ Object.assign(TABS, crearReglas({ S, db, esc, render, empresa: () => S.empresas.
 Object.assign(TABS, crearHistorial({ db, S, esc, render, empNombre }).tabs); // Historial de cambios (bloque 11): pestaña nueva, solo administradores
 
 // Buscador de pestañas (Ctrl+K)
+// Se busca por nombre, descripción o bloque (valen varias palabras en cualquier orden); flechas para moverse e Intro para abrir.
 function paleta() {
+  if (document.querySelector('dialog.paleta')) return;
   const d = document.createElement('dialog');
-  d.innerHTML = '<form class="form"><h3>Buscar pestaña</h3><input id="q" placeholder="p. ej. IBI, 111, socios…" autocomplete="off"><div class="pal"></div></form>';
+  d.className = 'paleta';
+  d.innerHTML = '<form class="form"><h3>Buscar pantalla</h3><input id="q" aria-label="Buscar pantalla" placeholder="p. ej. 303, SII emitidas, socios…" autocomplete="off"><div class="pal"></div><p class="hint">Flechas para elegir · Intro para abrir · Esc para cerrar</p></form>';
   document.body.append(d);
   const q = d.querySelector('#q'), lista = d.querySelector('.pal');
   const sinAcento = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const bloques = new Map(gruposVisibles().flatMap((g) => g.ids.map((id) => [id, g.tit.replace(/^\d+\.-\s*/, '')])));
+  let elegida = 0;
   const pinta = () => {
-    const f = sinAcento(q.value);
-    const r = Object.entries(TABS).filter(([id, t]) => (!t[3] || esAdmin()) && (!f || sinAcento(`${t[0]} ${t[1]} ${id}`).includes(f))).slice(0, 12);
-    lista.innerHTML = r.map(([id, t]) => `<button type="button" class="pal-op" data-ir="${id}"><b>${esc(t[0])}</b><small>${esc(t[1])}</small></button>`).join('')
+    const palabras = sinAcento(q.value).split(/\s+/).filter(Boolean);
+    // primero las que coinciden en el nombre
+    const nota = ([id, t]) => (palabras.every((p) => sinAcento(t[0]).includes(p)) ? 0 : 1) + (bloques.has(id) ? 0 : 2);
+    const r = Object.entries(TABS).filter(([id, t]) => (!t[3] || esAdmin()) && (!t[4] || t[4]())
+      && palabras.every((p) => sinAcento(`${t[0]} ${t[1]} ${bloques.get(id) ?? ''} ${id}`).includes(p)))
+      .sort((a, b) => nota(a) - nota(b)).slice(0, 30);
+    elegida = Math.max(0, Math.min(elegida, r.length - 1));
+    lista.innerHTML = r.map(([id, t], i) => `<button type="button" class="pal-op" data-ir="${id}"${i === elegida ? ' aria-current="true" style="background:#e1f5ee"' : ''}><b>${esc(t[0])}</b><small>${esc([bloques.get(id), t[1]].filter(Boolean).join(' · '))}</small></button>`).join('')
       || '<p class="vacio">Sin resultados</p>';
+    lista.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
   };
   const ir = (id) => { S.tab = id; S.grp = -1; d.close(); render(); };
-  q.oninput = pinta;
+  q.oninput = () => { elegida = 0; pinta(); };
   lista.onclick = (ev) => { const b = ev.target.closest('[data-ir]'); if (b) ir(b.dataset.ir); };
-  q.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); const b = lista.querySelector('[data-ir]'); if (b) ir(b.dataset.ir); } };
+  q.onkeydown = (ev) => {
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); elegida += ev.key === 'ArrowDown' ? 1 : -1; pinta(); }
+    if (ev.key === 'Enter') { ev.preventDefault(); const b = lista.querySelector('[aria-current]'); if (b) ir(b.dataset.ir); }
+  };
   d.onclose = () => d.remove();
   d.querySelector('form').onsubmit = (ev) => ev.preventDefault();
   pinta(); d.showModal(); q.focus();

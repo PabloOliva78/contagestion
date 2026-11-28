@@ -86,8 +86,58 @@
     })
   };
 
+  // Panel con barra de avance y tiempo restante, para las tareas largas.
+  let panel = null, partes = null, quitar = null, marcas = [], tareaActual = '';
+  function crearPanel() {
+    const nodo = (padre, estilo) => {
+      const n = document.createElement('div');
+      n.style.cssText = estilo;
+      padre.appendChild(n);
+      return n;
+    };
+    panel = nodo(document.body, 'position:fixed;right:12px;bottom:64px;z-index:100000;width:min(340px,92vw);box-sizing:border-box;padding:12px 14px;border:1px solid #d6d6db;border-radius:10px;background:#fff;color:#1c2624;font:13px/1.5 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.2)');
+    panel.className = 'no-print';
+    panel.setAttribute('role', 'status');
+    const titulo = nodo(panel, 'font-weight:600');
+    const cifras = nodo(panel, 'display:flex;justify-content:space-between;color:#5c6360;margin:4px 0');
+    const cuenta = nodo(cifras, ''), porciento = nodo(cifras, '');
+    const carril = nodo(panel, 'height:8px;border-radius:4px;background:#e8e8ec;overflow:hidden');
+    const barra = nodo(carril, 'height:8px;width:0;background:#1d9e75');
+    partes = { titulo, cuenta, porciento, barra, nota: nodo(panel, 'color:#5c6360;margin-top:6px') };
+  }
+  // Tiempo restante según el ritmo del último minuto.
+  function restante(hechas, total) {
+    const ahora = Date.now();
+    marcas.push([ahora, hechas]);
+    while (marcas.length > 2 && ahora - marcas[0][0] > 60000) marcas.shift();
+    const [antes, entonces] = marcas[0];
+    if (ahora - antes < 5000 || hechas <= entonces) return '';
+    const segundos = (total - hechas) * (ahora - antes) / (hechas - entonces) / 1000;
+    if (segundos < 60) return 'Queda menos de un minuto';
+    const minutos = Math.round(segundos / 60);
+    return minutos < 60 ? `Quedan unos ${minutos} minutos` : `Quedan unas ${Math.floor(minutos / 60)} h ${minutos % 60} min`;
+  }
+  function progreso(p) {
+    clearTimeout(quitar);
+    if (!p || !p.total) {
+      if (panel) panel.hidden = true;
+      return;
+    }
+    if (!panel) crearPanel();
+    if (p.tarea !== tareaActual || p.pausa) { tareaActual = p.tarea; marcas = []; }
+    const fin = p.hechas >= p.total, pc = Math.floor(p.hechas / p.total * 100), n = x => x.toLocaleString('es-ES');
+    panel.hidden = false;
+    partes.titulo.textContent = p.tarea;
+    partes.cuenta.textContent = `${n(p.hechas)} de ${n(p.total)}`;
+    partes.porciento.textContent = pc + ' %';
+    partes.barra.style.width = pc + '%';
+    partes.barra.style.background = p.pausa ? '#c98a16' : '#1d9e75';
+    partes.nota.textContent = p.pausa ? 'En pausa: pulse «Volver a conectar».' : fin ? 'Terminado' : restante(p.hechas, p.total) || 'Calculando el tiempo…';
+    if (fin) quitar = setTimeout(() => (panel.hidden = true), 2500);
+  }
+
   const cliente = window.Nube.crearNube({
-    fetch: window.fetch.bind(window), motor, pedirToken, avisar, cache,
+    fetch: window.fetch.bind(window), motor, pedirToken, avisar, cache, progreso,
     carpeta: window.CONFIG.carpeta, direccion: location.origin + location.pathname
   });
   window.cliente = cliente;

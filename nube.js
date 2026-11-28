@@ -86,6 +86,9 @@
   function crearNube(opciones) {
     const raizNombre = opciones.carpeta || 'BASE DATOS SQLITE';
     const avisar = opciones.avisar || (() => {});
+    // Avance de las tareas largas: { tarea, hechas, total, pausa } o null si se interrumpe.
+    const progresar = opciones.progreso || (() => {});
+    let enDocumentos = false;
     const espera = opciones.espera == null ? 700 : opciones.espera;
 
     let acceso = null;         // { token, caduca } solo en memoria
@@ -230,12 +233,17 @@
       const nuevas = new Map();
       const carpetas = await listar(`appProperties has { key='contagestion' and value='empresa2' } and mimeType = '${CARPETA}' and trashed = false`);
       // Varias empresas a la vez.
+      let abiertas = 0;
+      const avance = () => progresar({ tarea: 'Abriendo las empresas', hechas: abiertas, total: carpetas.length });
+      avance();
       const leidas = await enParalelo(carpetas, 6, async c => {
         const ficheros = await listar(`${comillas(c.id)} in parents and trashed = false`);
         const base = ficheros.find(f => f.name === 'datos.sqlite');
-        if (!base) return null;
-        return { c, ficheros, base, tablas: leerSqlite(SQL, await bajarBase(base.id, base.headRevisionId)) };
-      });
+        const leida = base ? { c, ficheros, base, tablas: leerSqlite(SQL, await bajarBase(base.id, base.headRevisionId)) } : null;
+        abiertas++;
+        avance();
+        return leida;
+      }).catch(e => { progresar(null); throw e; });
       for (const leida of leidas) {
         if (!leida) continue;
         const { c, ficheros, base, tablas } = leida;
@@ -299,7 +307,10 @@
       cola = cola.then(async () => {
         errorSubida = null;
         // Los libros antes que la base que los cita.
-        for (const clave of [...sucias].sort().reverse()) {
+        const tanda = [...sucias].sort().reverse();
+        const medir = tanda.length > 2 && !enDocumentos;
+        for (const [n, clave] of tanda.entries()) {
+          if (medir) progresar({ tarea: 'Guardando en Drive', hechas: n, total: tanda.length });
           const [tipo, idE, idR] = clave.split('|');
           sucias.delete(clave);
           subiendo++;
@@ -316,6 +327,7 @@
           }
           if (errorSubida) break;
         }
+        if (medir) progresar(errorSubida ? null : { tarea: 'Guardando en Drive', hechas: tanda.length, total: tanda.length });
         estado();
       });
       return cola;
@@ -802,8 +814,12 @@
       importando = true;
       try {
         return await volcar(tablas, archivos, progreso);
+      } catch (e) {
+        progresar(null);
+        throw e;
       } finally {
         importando = false;
+        enDocumentos = false;
       }
     }
     // Un registro ya anotado cuyo libro no llegó a subirse se completa con el de la copia.
@@ -832,12 +848,19 @@
       progreso('Guardando en Drive…');
       await guardarTodo(progreso);
       let vistos = 0;
+      const avance = pausa => progresar({ tarea: 'Importando documentos', hechas: vistos, total: archivos.length, pausa: !!pausa });
+      enDocumentos = true;
+      if (archivos.length) avance();
       // Varios documentos a la vez.
       await enParalelo(archivos, 4, async ({ path, blob }) => {
         if (!(empresas.has(path.split('/')[0]) && archivo(path))) {
           const contenido = await blob();
           for (let intento = 1; ; intento++) {
-            await esperarSesion(progreso);
+            if (!token()) {
+              avance(true);
+              await esperarSesion(progreso);
+              avance();
+            }
             const r = await almacen.upload(path, contenido);
             if (!r.error) {
               hechas.archivos++;
@@ -852,7 +875,9 @@
           }
         }
         progreso(`Documentos: ${++vistos} de ${archivos.length}`);
+        avance();
       });
+      enDocumentos = false;
       await guardarTodo(progreso);
       return { hechas, avisos };
     }
