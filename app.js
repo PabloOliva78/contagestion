@@ -1,5 +1,6 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=600';
-import { crearModulos } from './modulos.js?v=617';
+import { sinFrecuencias } from './tipos.js?v=618';
+import { crearModulos } from './modulos.js?v=618';
 
 const limpiarCache = () => window.cliente?.olvidar(); // borra la copia local de las bases
 // Restos de las cachés de la versión anterior
@@ -309,8 +310,8 @@ function aplicarTipoEjercicio() {
   const ej = Number(S.ejercicio);
   S.empresas.forEach((e) => {
     if (!('tipoBase' in e)) e.tipoBase = e.tipo ?? null;
-    const t = S.registros.find((x) => x.tipo === 'tipoej' && x.empresa_id === e.id && x.ejercicio === ej)?.datos?.tipo;
-    e.tipo = t === 'GE' || t === 'PYME' ? t : e.tipoBase;
+    e.tipos = Object.fromEntries(S.registros.filter((x) => x.tipo === 'tipoej' && x.empresa_id === e.id && /^(GE|PYME)$/.test(x.datos?.tipo ?? '')).map((x) => [x.ejercicio, x.datos.tipo])); // todos los años, para los cálculos que miran otro ejercicio
+    e.tipo = e.tipos[ej] ?? e.tipoBase;
   });
 }
 // Bloque 6 (SII): cada tabla va en su globo; las columnas de diferencias y las filas de TOTAL toman la vista nueva (amarillo, borde fino) y los ceros salen como «-».
@@ -646,6 +647,30 @@ async function guardarEmpCampo(clave, valor) {
   if (error) return void alert(error.message);
   await cargar(); render();
 }
+// Tipo de un año concreto ('' = el de la ficha). Se quitan además las frecuencias mensual o trimestral fijadas a mano en las liquidaciones de ese año.
+async function guardarTipoAnio(clave, tipo) {
+  const [id, anio] = clave.split('|'), y = Number(anio);
+  const reg = S.registros.find((r) => r.tipo === 'tipoej' && r.empresa_id === id && r.ejercicio === y);
+  const { error } = reg ? await db.from('registros').update({ datos: { tipo } }).eq('id', reg.id)
+    : await db.from('registros').insert({ empresa_id: id, tipo: 'tipoej', ejercicio: y, datos: { tipo } });
+  if (error) return void alert(error.message);
+  const liq = S.registros.find((r) => r.tipo === 'liqtrib' && r.empresa_id === id), datos = sinFrecuencias(liq?.datos, y);
+  if (datos) { const r = await db.from('registros').update({ datos }).eq('id', liq.id); if (r.error) alert(r.error.message); }
+  await cargar(); render();
+}
+function tablaTiposPorAnio(lista) {
+  const ed = puedeEditar(), hoyA = new Date().getFullYear(), anios = [...new Set([hoyA + 1, hoyA, hoyA - 1, hoyA - 2, hoyA - 3, hoyA - 4, Number(S.ejercicio)])].sort((a, b) => a - b);
+  const NOMBRE = { GE: 'GE (mensual)', PYME: 'Pyme (trimestral)' };
+  const celda = (e, y) => {
+    const puesto = e.tipos?.[y] ?? '', base = NOMBRE[e.tipoBase] ?? '—';
+    if (!ed) return esc(NOMBRE[puesto] ?? base);
+    return `<select data-tipoano="${e.id}|${y}" aria-label="Tipo de ${esc(e.nombre)} en ${y}"><option value="">Defecto: ${e.tipoBase === 'GE' ? 'GE' : e.tipoBase === 'PYME' ? 'Pyme' : '—'}</option>${Object.entries(NOMBRE).map(([k, t]) => `<option value="${k}"${k === puesto ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+  };
+  return `<h4 style="margin:1.2rem 0 .4rem">Tipo de empresa en cada año</h4>
+    <div class="wrap"><table class="tabla"><thead><tr><th>Empresa</th>${anios.map((y) => `<th${y === Number(S.ejercicio) ? ' title="Ejercicio abierto"' : ''}>${y}${y === Number(S.ejercicio) ? ' ●' : ''}</th>`).join('')}</tr></thead>
+    <tbody>${lista.map((e) => `<tr><td>${esc(etiquetaEmp(e))}</td>${anios.map((y) => `<td>${celda(e, y)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <p class="hint">GE liquida por meses (01 a 12) y Pyme por trimestres (1T a 4T). Al abrir un ejercicio, los periodos, los modelos, el calendario y los vencimientos se adaptan a lo puesto ese año. «Defecto» usa la columna «Tipo por defecto» de la tabla de arriba.</p>`;
+}
 // Logo elegido a mano: se reduce a 240 px de alto y se guarda en la ficha de la empresa (si no hay, se usa logos/NIF.jpg)
 async function subirLogo(id, file) {
   const e = S.empresas.find((x) => x.id === id);
@@ -673,9 +698,9 @@ function vistaEmpresas() {
     <td class="acciones">${ed ? `<button class="small" data-act="edit-emp" data-id="${e.id}">Editar</button>` : ''}${esAdmin() ? `<button class="small danger" data-act="del-emp" data-id="${e.id}" title="Borrar">✕</button>` : ''}</td></tr>`).join('');
   return `<div class="bar"><span class="space"></span>
     ${ed ? '<button class="primary" data-act="new-emp">Nueva empresa</button>' : ''}</div>
-    ${S.empresas.length ? `<div class="wrap"><table class="tabla"><thead><tr><th>Empresa</th><th>NIF</th><th>Sigla</th><th>Tipo</th><th>Programa</th><th>Banco</th><th>Logo</th><th></th></tr></thead>
+    ${S.empresas.length ? `<div class="wrap"><table class="tabla"><thead><tr><th>Empresa</th><th>NIF</th><th>Sigla</th><th>Tipo por defecto</th><th>Programa</th><th>Banco</th><th>Logo</th><th></th></tr></thead>
       <tbody>${filas}</tbody></table></div>
-      <p class="hint">La sigla es la que usan los asientos de liquidación (HER, ESP…). Programa contable: D365, y Business Central en Fertinova (su libro de IVA trae ventas y compras en un solo archivo y se reparte solo al cargarlo en Facturas emitidas o recibidas).</p>` : '<p class="vacio">No hay empresas asignadas.</p>'}`;
+      <p class="hint">La sigla es la que usan los asientos de liquidación (HER, ESP…). Programa contable: D365, y Business Central en Fertinova (su libro de IVA trae ventas y compras en un solo archivo y se reparte solo al cargarlo en Facturas emitidas o recibidas).</p>${tablaTiposPorAnio([...S.empresas].sort((a, b) => (idxEmp(a) < 0 ? 99 : idxEmp(a)) - (idxEmp(b) < 0 ? 99 : idxEmp(b))))}` : '<p class="vacio">No hay empresas asignadas.</p>'}`;
 }
 
 function vistaUsuarios() {
@@ -1060,6 +1085,7 @@ async function conProgreso(fn, files) {
 root.addEventListener('change', (ev) => {
   const t = ev.target;
   if (t.dataset?.letra !== undefined) { try { localStorage.setItem('imp-letra', t.dataset.letra); } catch { /* sin almacenamiento */ } aplicarLetra(); return render(); }
+  if (t.dataset?.tipoano) return void guardarTipoAnio(t.dataset.tipoano, t.value);
   if (t.id === 'carpetaIn') { const fs = [...t.files]; t.value = ''; return void conProgreso(M.cargarPdfs, fs); }
   if (t.dataset.fc) return void M.setFc(t.dataset.fc, t.value);
   if (t.dataset.prs) return void M.guardarPrs(t.dataset.prs, t.value);

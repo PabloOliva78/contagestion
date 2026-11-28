@@ -1,3 +1,4 @@
+import { tipoEn } from './tipos.js?v=618';
 // Cuatro controles fiscales nuevos (solo leen los libros y lo presentado; lo único que escriben son sus propios registros):
 //  · «Cambios en libros» (camblib): al cargar o corregir un libro de IVA se compara con el que había y se anotan las facturas nuevas, modificadas o borradas que caen en un periodo cuyo 303 YA estaba presentado (posible complementaria)
 //  · «Plazo de deducción» (plazoded): facturas recibidas registradas mucho después de su fecha (el derecho a deducir caduca a los 4 años, art. 99.Tres LIVA)
@@ -34,7 +35,7 @@ export function crearControlesIva({ S, db, esc, render, empresa, puede, grande, 
   const presentado303 = (emp, ej, per) => S.registros.some((r) => String(r.empresa_id) === String(emp) && (
     ((r.tipo === 'pres' || (r.tipo === 'liq' && r.datos?.estado === 'Presentado')) && r.datos?.modelo === '303' && r.datos?.periodo === per && Number(r.ejercicio) === Number(ej))
     || (r.tipo === 'prs' && Number(r.ejercicio) === Number(ej) && r.datos?.[`303|${per}`] !== undefined)));
-  const periodoDe = (e, fecha) => { const y = +String(fecha).slice(0, 4), m = +String(fecha).slice(5, 7); if (!y || !m) return null; return { ej: y, per: e?.tipo === 'GE' ? String(m).padStart(2, '0') : `${Math.ceil(m / 3)}T` }; };
+  const periodoDe = (e, fecha) => { const y = +String(fecha).slice(0, 4), m = +String(fecha).slice(5, 7); if (!y || !m) return null; return { ej: y, per: tipoEn(e, y) === 'GE' ? String(m).padStart(2, '0') : `${Math.ceil(m / 3)}T` }; };
 
   // =====================================================================================
   // 16 · Cambios en libros después de presentar

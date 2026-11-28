@@ -21,17 +21,18 @@ import { crearRevFactura } from './revfactura.js?v=13';
 import { crearFase3 } from './fase3.js?v=2';
 import { crearDetector } from './detectores.js?v=7';
 import { crearVies } from './vies.js?v=2';
-import { crearControlesIva } from './controlesiva.js?v=4';
+import { crearControlesIva } from './controlesiva.js?v=618';
 import { crearProveedores } from './proveedores.js?v=12';
 import { crearClientes } from './clientes.js?v=11';
 import { crearTransProv } from './transprov.js?v=12';
 import { paisDeSiglas, datalistPaises, NOMBRE_PAIS } from './paises.js?v=3';
 import { leerRegistro } from './cachelibros.js?v=1';
+import { tipoEn, periodoPrevio } from './tipos.js?v=618';
 import { crearLibroConciliacion } from './libro-conciliacion.js?v=617';
 import { crearVencimientos } from './vencimientos.js?v=612';
 import { abrirD365, precalentarD365, listarLibrosD365, bajarLibroD365 } from './d365.js?v=8';
 import { leer200 } from './pdf200.js?v=1';
-import { crearConciliaciones } from './conciliaciones.js?v=31';
+import { crearConciliaciones } from './conciliaciones.js?v=618';
 import { crearEstados } from './estados.js?v=4';
 import { crearLeyIva } from './leyiva.js?v=609';
 import { crearReglFac } from './reglfac.js?v=609';
@@ -443,9 +444,10 @@ export function crearModulos(c) {
     const m = new Set();
     LT_MODELOS.forEach(([mod, tipo]) => {
       const modo = esLys(e) && ['115', '592', '583'].includes(mod) ? 'S' : (cfg.o[mod] ?? 'M'), slots = ltSlots(mod, tipo, ltFreq(e, cfg, mod), ej);
+      const delTipo = (k) => tipo !== 'M' || slots.some((s) => `${mod}|${s.per}` === k); // marcas a mano de la otra frecuencia no valen
       if (modo === 'S') slots.forEach((s) => m.add(`${mod}|${s.per}`));
       else if (modo === 'D') slots.forEach((s) => { if (ltConDatos(e, ej, ix, mod, s.per)) m.add(`${mod}|${s.per}`); });
-      else cfg.m.forEach((k) => { if (k.startsWith(mod + '|')) m.add(k); });
+      else cfg.m.forEach((k) => { if (k.startsWith(mod + '|') && delTipo(k)) m.add(k); });
     });
     return m;
   }
@@ -453,6 +455,7 @@ export function crearModulos(c) {
     return [...ltMarks(e, ej, ix, cfg)].map((k) => { const [mod, per] = k.split('|'); return ltOb(e, ej, ix, mod, per); });
   }
   function obligaciones(e, ej, ix, auto = false) {
+    const tipoAnio = tipoEn(e, ej); if (tipoAnio !== e.tipo) e = { ...e, tipo: tipoAnio }; // la empresa puede ser mensual un año y trimestral otro
     const cfg = auto ? null : ltCfg(e.id, ej);
     if (cfg) return ltObligaciones(e, ej, ix, cfg);
     const sig =String(e.siglas ?? '').toUpperCase(), trim = e.tipo === 'PYME', pers = trim ? ['1T', '2T', '3T', '4T'] : MM12, out = [];
@@ -1921,9 +1924,7 @@ export function crearModulos(c) {
   const bancoDe = (iban) => BANCOS[String(iban ?? '').replace(/\s/g, '').slice(4, 8)] ?? '';
   // periodo anterior: mes → mes anterior, trimestre → trimestre anterior (el primero enlaza con el último del año anterior)
   const prevPer = (ej, p) => {
-    if (/^\d\d$/.test(p)) return +p === 1 ? [ej - 1, '12'] : [ej, String(+p - 1).padStart(2, '0')];
-    if (/^[1-4]T$/.test(p)) return +p[0] === 1 ? [ej - 1, '4T'] : [ej, `${+p[0] - 1}T`];
-    return null;
+    return periodoPrevio(empresa(), ej, p);
   };
   const manualDe = (ej, p) => S.registros.find((r) => r.tipo === 'm303' && r.empresa_id === S.sel && r.ejercicio === ej)?.datos?.[p] ?? {};
   // Cuota a compensar disponible al empezar el periodo: 87 del 303 anterior + su resultado si salió a compensar (71 < 0)
@@ -2455,7 +2456,7 @@ export function crearModulos(c) {
     const per = (tipo, y) => (tipo === 'p202' ? [['1P', 'Abril (1P)'], ['2P', 'Octubre (2P)'], ['3P', 'Diciembre (3P)']]
       : tipo === 'pq' ? ['1T', '2T', '3T', '4T'].map((q) => [q, `${q} trimestre`])
       : tipo === 'p583' ? [['3T', `3T ${y} · enero–septiembre`, y], ['0A', `Anual 0A ${y - 1} · enero–diciembre`, y - 1]]
-      : e.tipo === 'PYME' ? ['1T', '2T', '3T', '4T'].map((q) => [q, `${q} trimestre`]) : MESES.map((m, i) => [String(i + 1).padStart(2, '0'), m[0].toUpperCase() + m.slice(1)]));
+      : tipoEn(e, y) === 'PYME' ? ['1T', '2T', '3T', '4T'].map((q) => [q, `${q} trimestre`]) : MESES.map((m, i) => [String(i + 1).padStart(2, '0'), m[0].toUpperCase() + m.slice(1)]));
     const celda = (y, m, p, c) => { const v = prsVal(y, m, p, c); return ed ? `<td class="in"><input data-prs="${m}|${p}|${c}|${y}" value="${v === undefined ? '' : fnum(v)}" placeholder="—"></td>` : `<td class="num">${v === undefined ? '—' : fnum(v)}</td>`; };
     const tablaM = (m, cols, tipo, y) => {
       const filas = tipo === 'ano' ? anios.map((a) => [m === '200' ? `${a} · IS ${a - 1}` : m === '232' ? `${a} · ej. ${a - 1}` : String(a), a, 'A']) : per(tipo, y).map(([p, l, yy]) => [l, yy ?? y, p]);
@@ -2466,7 +2467,7 @@ export function crearModulos(c) {
     };
     const fila = (g, y) => `<div class="prs-row">${g.ms.map(([m, cols, t]) => tablaM(m, cols, t ?? g.tipo, y)).join('')}</div>`;
     const grupos = PRS.map((g) => `<section class="prs-card"><div class="prs-h">${g.t}</div>${g.tipo === 'ano' ? fila(g, ej)
-      : anios.map((y) => `${anios.length > 1 ? `<div class="prs-y">Ejercicio ${y}</div>` : ''}${fila(g, y)}`).join('')}</section>`).join('');
+      : anios.map((y) => `${anios.length > 1 ? `<div class="prs-y">Ejercicio ${y} · ${tipoEn(e, y) === 'PYME' ? 'trimestral' : 'mensual'}</div>` : ''}${fila(g, y)}`).join('')}</section>`).join('');
     return `${dz('prspdf', 'Suelta aquí los PDF de los impuestos presentados', '(uno o varios) o haz clic para elegirlos', '.pdf')}<div class="fc-cab"><span><b>${esc(e.nombre)}</b> · ${e.tipo === 'PYME' ? 'Pyme (trimestral)' : 'Gran empresa (mensual)'}</span>
       <label>Ver <select data-prsver><option value="ej"${prsVer === 'ej' ? ' selected' : ''}>Ejercicio ${ej}</option><option value="todo"${prsVer === 'todo' ? ' selected' : ''}>Todos los ejercicios</option></select></label>${puede() ? ` <button class="small" data-act="m-prsreleer" title="Vuelve a leer los PDF ya guardados de este ejercicio y rellena las casillas que falten (lo ya escrito o corregido no se toca)">⟳ Releer los PDF de ${ej}</button>` : ''}</div>
       <p class="hint">Importes de las declaraciones presentadas, con las casillas de cada modelo. Al soltar el PDF se leen modelo, ejercicio, periodo y casillas y se rellenan solos; también puedes escribirlos o corregirlos a mano (se guardan al salir). El 583 tiene dos filas: el 3T del ejercicio (enero–septiembre) y el anual 0A del ejercicio anterior, que se presenta en el mismo mes.</p>${grupos}${listaPrsPdf()}`;
@@ -3052,9 +3053,12 @@ export function crearModulos(c) {
           }
           if (String(x).startsWith('nom:')) { const n = nomMes(+key.slice(0, 4), key.slice(5)); if (n) { val = rr(Number(n[x.slice(4)]) || 0); src = 'nom'; } }
           const y = +key.slice(0, 4), esT = T === 'tri';
-          const kPres = esT ? key.slice(5) : T === 'mes' && e?.tipo === 'PYME' ? (+key.slice(5) % 3 === 0 ? `${+key.slice(5) / 3}T` : null) : key.slice(5);
+          const trimAnio = tipoEn(e, y) === 'PYME';
+          const kPres = esT ? key.slice(5) : T === 'mes' && trimAnio ? (+key.slice(5) % 3 === 0 ? `${+key.slice(5) / 3}T` : null) : key.slice(5);
           if (kPres === null && (x === '303neg' || x === '303pos')) { v[c] = null; fuente[c] = 'nodecl'; return; }
-          const pv = x === '303neg' || x === '303pos' ? prsVal(y, '303', kPres, 'liq')
+          // fila trimestral de un año que se declaró por meses: se suman los tres meses
+          const delTrimestre = () => { const q = +kPres[0], vs = [1, 2, 3].map((i) => prsVal(y, '303', String((q - 1) * 3 + i).padStart(2, '0'), 'liq')).filter((z) => z !== undefined); return vs.length ? rr(vs.reduce((s, z) => s + (Number(z) || 0), 0)) : undefined; };
+          const pv = x === '303neg' || x === '303pos' ? (esT && tipoEn(e, y) === 'GE' ? delTrimestre() : prsVal(y, '303', kPres, 'liq'))
             : x === 'man' && (k === 'c4709' || k === 'c4752') ? prsVal(y + 1, '200', 'A', 'res') // el 200 del ejercicio y se presenta (y se guarda) en el año siguiente
               : x === 'man' && k === 'c4730' ? prsVal(y, '202', key.slice(5), 'res') : undefined;
           if (x === '303neg' && pv !== undefined && pv < 0) {
@@ -3736,7 +3740,7 @@ export function crearModulos(c) {
       for (const e of S.empresas) {
         const d = liqReg(e.id)?.datos;
         if (!e.cif || !d) continue;
-        const nuevo = { auto: !!d.auto, liquidados: d.meses ?? [], tipo: e.tipo ?? e.tipoBase ?? '' }; // tipo GE/PYME: las pymes sacan el libro del trimestre entero
+        const nuevo = { auto: !!d.auto, liquidados: d.meses ?? [], tipo: tipoEn(e, new Date(Date.now() - 20 * 864e5).getFullYear()) ?? '' }; // tipo GE/PYME del año del mes que se descarga: las pymes sacan el libro del trimestre entero
         if (JSON.stringify(j.empresas[e.cif]) !== JSON.stringify(nuevo)) { j.empresas[e.cif] = nuevo; n++; }
       }
       if (!n) return 0;
@@ -3757,7 +3761,7 @@ export function crearModulos(c) {
     else {
       try {
         const j = (await d365CfgLeer(h)) ?? { empresas: {} }, d = liqReg(e.id)?.datos ?? {};
-        j.empresas ??= {}; j.empresas[e.cif] = { auto: !!d.auto, liquidados: d.meses ?? [], tipo: e.tipo ?? e.tipoBase ?? '' }; j.actualizado = new Date().toISOString();
+        j.empresas ??= {}; j.empresas[e.cif] = { auto: !!d.auto, liquidados: d.meses ?? [], tipo: tipoEn(e, new Date(Date.now() - 20 * 864e5).getFullYear()) ?? '' }; j.actualizado = new Date().toISOString();
         const w = await (await h.getFileHandle('config.json', { create: true })).createWritable();
         await w.write(JSON.stringify(j, null, 1)); await w.close();
         d365Msg = 'Guardado también en config.json (lo lee la tarea de los lunes).';

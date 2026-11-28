@@ -1,5 +1,6 @@
 // Bloque 8 · conciliaciones fiscales portadas de la aplicación antigua (diseño y cálculo copiados; solo cambia la capa de datos).
 // Datos: libros de IVA, SII y mayor llegan de `grande()`; lo presentado, de «Impuestos Presentados» (prsVal); las nóminas, de la pestaña Nóminas.
+import { tipoEn, periodoPrevio } from './tipos.js?v=618';
 export function crearConciliaciones(c) {
   const { S, esc, empresa, grande, prsVal, nomPer, nomMes, ctaDe, ctaPref, ctaCfg, casaCta, ctasEmpresa, calcCuenta, calc303, calc349, extra, pend303 } = c;
   const sinEmpresa = '<p class="vacio">Elija una empresa en el desplegable de la izquierda.</p>';
@@ -159,7 +160,7 @@ export function crearConciliaciones(c) {
   const tiene47513 = () => !!ctasEmpresa(empresa())?.c47513;
   // impuesto de la AEAT que se concilia con cada cuenta, a fin del periodo
   function impuestoCuenta(k, y, m, multi) {
-    const mm = String(m).padStart(2, '0'), trim = esTrim(), [yk, pk] = trim ? (m >= 3 ? [y, `${Math.floor(m / 3)}T`] : [y - 1, '4T']) : [y, mm];
+    const mm = String(m).padStart(2, '0'), trim = tipoEn(empresa(), y) === 'PYME', [yk, pk] = trim ? (m >= 3 ? [y, `${Math.floor(m / 3)}T`] : periodoPrevio(empresa(), y, '1T')) : [y, mm];
     const P = (mod, col, ejx = yk, perx = pk) => pv(ejx, mod, perx, col);
     switch (k) {
       case 'c4750': { const v = P('303', 'liq'); return { lado: 'H', v: v === null ? null : r2(Math.max(0, v)) }; }
@@ -330,7 +331,7 @@ export function crearConciliaciones(c) {
     if (!decl) return null;
     const perDe = (ms) => { const d = new Date(ms); return trim ? `${Math.floor(d.getUTCMonth() / 3) + 1}T` : String(d.getUTCMonth() + 1).padStart(2, '0'); };
     const nomP = (p) => (/T$/.test(p) ? p : MES_L[+p - 1].toLowerCase());
-    const prev = (p) => (/T$/.test(p) ? (+p[0] === 1 ? [y - 1, '4T'] : [y, `${+p[0] - 1}T`]) : (+p === 1 ? [y - 1, '12'] : [y, String(+p - 1).padStart(2, '0')]));
+    const prev = (p) => periodoPrevio(empresa(), y, p);
     const out = [];
     [...new Set(ej.map((l) => perDe(l.ms)))].sort().filter((p) => !soloP || p === soloP).forEach((p) => {
       const L = ej.filter((l) => perDe(l.ms) === p), dev = L.filter((l) => vmov(l) < 0), pag = L.filter((l) => vmov(l) > 0);
