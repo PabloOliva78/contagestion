@@ -215,3 +215,19 @@ body:has(.layout.v-clara) { background: #f5f5f7; }
 .layout.v-clara table.il-t tr td:last-child { border-right: 2px solid #0071e3; border-radius: 0 14px 14px 0; }
 .layout.v-clara table.il-t tr.il-ko td:first-child { border-left-color: #d70015; }
 .layout.v-clara table.il-t tr.il-ko td:last-child { border-right-color: #d70015; }
+
+/* Menú plegable: plegado quedan solo los iconos de los bloques y el buscador (en pantallas estrechas el menú va arriba y no se pliega) */
+.layout.v-clara .lat .plegar { flex: none; align-self: flex-end; background: #f2f2f7; color: #1d1d1f; border: 0; border-radius: 99px; font-size: 12px; font-weight: 500; padding: 3px 12px; cursor: pointer; }
+@media (max-width: 900px) { .layout.v-clara .lat .plegar { display: none; } }
+@media (min-width: 901px) {
+  .layout.v-clara.menu-plegado { grid-template-columns: 86px minmax(0, 1fr); }
+  .layout.v-clara.menu-plegado > .lat { padding-left: 8px; padding-right: 8px; }
+  .layout.v-clara.menu-plegado .lat .plegar { align-self: center; }
+  .layout.v-clara.menu-plegado .lat h1, .layout.v-clara.menu-plegado .lat .bl-nav .gpill > span, .layout.v-clara.menu-plegado .lat .zoom-c,
+  .layout.v-clara.menu-plegado .lat .exp-c:not(:has([data-act="buscar"])), .layout.v-clara.menu-plegado .lat .pie-tx, .layout.v-clara.menu-plegado .lat .pie-av { display: none; }
+  .layout.v-clara.menu-plegado .lat.lat-nuevo .bl-nav .gpill { justify-content: center; padding: 0; min-height: 34px; }
+  .layout.v-clara.menu-plegado .lat .exp-c { grid-template-columns: 1fr; }
+  .layout.v-clara.menu-plegado .lat [data-act="buscar"] { font-size: 0; }
+  .layout.v-clara.menu-plegado .lat [data-act="buscar"]::before { content: "🔍"; font-size: 15px; }
+  .layout.v-clara.menu-plegado .lat.lat-nuevo .lat-pie { justify-content: center; }
+}

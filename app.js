@@ -272,10 +272,12 @@ const GRUPOS_CORTO = ['Información tributaria', 'Registro Mercantil', 'Informac
 let TP = {}; try { TP = JSON.parse(localStorage.getItem('imp-tpill') || '{}') ?? {}; } catch { TP = {}; }
 const tpCfg = (i) => ({ w: null, t: 1, ...(TP[i] ?? {}) }); // w null = todas en una sola línea, repartiéndose el ancho
 const tpGuarda = () => { try { localStorage.setItem('imp-tpill', JSON.stringify(TP)); } catch { /* sin almacenamiento */ } };
+// Menú lateral plegado (solo los iconos): se recuerda en este navegador
+function menuPlegado() { try { return localStorage.getItem('cg-menu') === 'plegado'; } catch { return false; } }
 function bloquesLat() {
   if (!menuNuevo()) return '';
   const orden = (g) => (vistaClara() && g.i === 11 ? 9.5 : g.i); // vista clara: «Proveedores y clientes» va antes que «Administración»
-  return `<nav class="bl-wrap"><div class="bl-nav">${gruposVisibles().sort((a, b) => orden(a) - orden(b)).map((g) => `<button class="gpill${g.ids.includes(S.tab) ? ' act' : ''}${S.grp === g.i ? ' abierto' : ''}" data-grp="${g.i}">
+  return `<nav class="bl-wrap"><div class="bl-nav">${gruposVisibles().sort((a, b) => orden(a) - orden(b)).map((g) => `<button class="gpill${g.ids.includes(S.tab) ? ' act' : ''}${S.grp === g.i ? ' abierto' : ''}" data-grp="${g.i}" title="${esc(GRUPOS_CORTO[g.i] ?? g.tit)}">
       ${iconoGrupo(g.ico)}<span><b>${esc(vistaClara() ? (GRUPOS_CORTO[g.i] ?? g.tit) : g.tit)}</b>${g.ids.includes(S.tab) ? `<small>${esc(TABS[S.tab][0])}</small>` : ''}</span></button>`).join('')}</div></nav>`;
 }
 function tabsNav() {
@@ -384,9 +386,10 @@ function render() {
           </div>
           <div class="lbl">Empresa${empresaSelector()}</div></div><img class="logo-cab logo-hg" src="logos/herogra-group.jpg?v=1" alt="Herogra Group"><div><span>${clara ? 'Fecha' : 'Fecha del documento'}</span><b>${fmt(hoy())}</b></div></div></header>`;
   const usuario = S.perfil.email || S.perfil.nombre || '';
-  root.innerHTML = `<div class="layout${clara ? ' v-clara' : ''}">${clara ? cabHtml : ''}
+  root.innerHTML = `<div class="layout${clara ? ' v-clara' : ''}${menuPlegado() ? ' menu-plegado' : ''}">${clara ? cabHtml : ''}
     <aside class="lat${menuNuevo() ? ' lat-nuevo' : ''}" style="--emp:${S.sel ? M.colorEmp(S.sel) : '#0071e3'}">
       <div>${clara ? '<h1>Conciliación fiscal-contable</h1>' : `${e ? logoHtml(e, 'logo-aside') : ''}<h1>CONCILIACIÓN FISCAL – CONTABLE</h1>`}</div>
+      <button class="plegar no-print" data-act="plegar" title="${menuPlegado() ? 'Desplegar el menú' : 'Plegar el menú'}" aria-expanded="${!menuPlegado()}">${menuPlegado() ? '»' : '« Plegar menú'}</button>
       ${bloquesLat()}
       ${puedeEditar() ? `<input type="file" id="archIn" multiple hidden>
         <input type="file" id="carpetaIn" webkitdirectory multiple hidden>
@@ -1026,6 +1029,7 @@ root.addEventListener('click', (ev) => {
     calendario: () => formCalendario(),
     inicio: () => { S.tab = 'ini'; S.grp = -1; render(); },
     buscar: () => paleta(),
+    plegar: () => { try { localStorage.setItem('cg-menu', menuPlegado() ? '' : 'plegado'); } catch { /* sin almacenamiento */ } render(); },
     'new-conc': () => formConciliacion({ periodo: S.periodo || '1T' }),
     'edit-conc': () => formConciliacion(S.conciliaciones.find((c) => c.id === id)),
     'del-conc': () => confirm('¿Borrar la conciliación?') && run(db.from('conciliaciones').delete().eq('id', id)),
