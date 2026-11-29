@@ -13,7 +13,9 @@
   html.movil .lat .zoom-c, html.movil .tp-rz { display: none !important; } /* ajustes de tamaño pensados para el ratón */
 
   /* ---------- cabecera ---------- */
-  html.movil header.doc { position: static !important; display: flex !important; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; min-height: 0 !important; padding: .6rem .7rem !important; width: auto !important; }
+  /* relative y no static: el fondo de la cabecera (::before y ::after) se coloca respecto a ella; si no, tapa toda la pantalla */
+  html.movil header.doc { position: relative !important; display: flex !important; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; min-height: 0 !important; padding: 24px 26px !important; width: auto !important; }
+  html.tel header.doc { padding: 20px !important; }
   html.movil header.doc h2 { display: none; }
   html.movil header.doc .doc-l { flex: 1 1 100%; min-width: 0; }
   html.movil header.doc .doc-l > div { min-width: 0; }
@@ -36,8 +38,11 @@
   html.movil .gpanel { position: static !important; width: auto !important; max-width: none !important; margin: 0 .6rem .6rem !important; max-height: none; }
   html.movil .gpanel .tiles { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important; gap: .5rem; }
   html.movil .gpanel .tile { width: auto !important; min-width: 0; }
-  html.movil .tpills { display: flex !important; flex-wrap: nowrap !important; overflow-x: auto; justify-content: flex-start !important; gap: .4rem; padding: .5rem .6rem; -webkit-overflow-scrolling: touch; }
-  html.movil .tpills > .tpill { flex: 0 0 auto !important; width: auto !important; max-width: 220px; min-height: 44px; }
+  /* en tablet las pestañas bajan a otra línea y se ven todas; en teléfono van en una fila que se desliza */
+  html.movil .tpills { display: flex !important; flex-wrap: wrap !important; justify-content: center !important; gap: .4rem !important; padding: .5rem 0 !important; }
+  html.movil .tpills > .tpill { flex: 1 1 130px !important; width: auto !important; max-width: 220px !important; min-height: 52px !important; }
+  html.tel .tpills { flex-wrap: nowrap !important; overflow-x: auto !important; justify-content: flex-start !important; padding: .5rem .6rem !important; -webkit-overflow-scrolling: touch; }
+  html.tel .tpills > .tpill { flex: 0 0 auto !important; min-height: 44px !important; }
 
   /* ---------- contenido de las pestañas (a tamaño real; las tablas se deslizan) ---------- */
   html.movil .vista { zoom: 1 !important; --z: 1 !important; max-width: 100%; min-width: 0; padding-left: .6rem !important; padding-right: .6rem !important; }
@@ -73,6 +78,10 @@
 @media screen {
   html.tel .vista .rg-split { grid-template-columns: minmax(0, 1fr) !important; }
   html.tel .vista .rg-izq { position: static !important; min-width: 0; }
+}
+/* pantallas estrechas sin modo táctil (tablet en «sitio de escritorio», ventana pequeña): las tablas anchas se deslizan dentro de su recuadro */
+@media screen and (max-width: 1400px) {
+  html:not(.movil) .layout.v-clara .vista .block:has(> table.m200liq), html:not(.movil) .layout.v-clara .vista .block:has(> table.it-t) { overflow-x: auto; }
 }
 @media screen {
   html.tel .vista .ttp { max-width: 100%; overflow-x: auto; }
