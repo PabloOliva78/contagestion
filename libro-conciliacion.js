@@ -1,7 +1,15 @@
 // Entrada de información · Excel «INFORMACION CONCILIACION IMPUESTOS» completo: se leen sus pestañas de datos
 // (libros de IVA, costes salariales y extractos de cuentas), se enseña lo que no está en la aplicación y, al confirmar, se añade solo eso.
 // Nunca modifica ni borra lo que ya hay. Las pestañas de cálculo (modelos, auditorías, conciliaciones) no se cargan.
-export const HOJAS = (nombre) => /^(ImptoReper|ImptoSopor|CosSal)$/i.test(nombre) || /^ExCta/i.test(nombre);
+export const HOJAS = (nombre) => /^(ImptoReper|ImptoSopor|CosSal|MovimientosIVA)$/i.test(nombre) || /^ExCta/i.test(nombre);
+// Empresas que llevan Business Central (Fertinova): su libro de IVA está en la pestaña MovimientosIVA, con ventas y compras juntas.
+export const esBC = (e) => (e?.datos?.programa || (/fertinova/i.test(e?.nombre ?? '') ? 'BC' : 'D365')) === 'BC';
+const hojaDe = (hojas, nombre) => [...hojas].find(([n]) => n.toLowerCase() === nombre.toLowerCase())?.[1];
+// En Business Central puede haber dos apuntes de IVA idénticos de la misma factura: del segundo en adelante se numeran para que no se pierdan al guardar.
+function numerarRepetidas(lineas) {
+  const vistas = new Map();
+  return lineas.map((l) => { const k = [l.factura, l.nif, l.ff, l.base, l.cuota, l.codigo, l.asiento].join('|'), n = (vistas.get(k) || 0) + 1; vistas.set(k, n); return n > 1 ? { ...l, rep: n } : l; });
+}
 
 const dos = (x) => (Math.round((Number(x) || 0) * 100) / 100 + 0).toFixed(2);
 const r2 = (x) => Math.round((Number(x) || 0) * 100) / 100 + 0;
@@ -29,8 +37,9 @@ function queFalta(nuevas, hay, clave) {
   return nuevas.filter((x) => { const k = clave(x), u = (uso.get(k) || 0) + 1; uso.set(k, u); return u > (cuantos.get(k) || 0); });
 }
 
-function analizarIva(hojas, actual, leerLibroIVA) {
-  const lineas = ['ImptoReper', 'ImptoSopor'].flatMap((n) => leerLibroIVA(hojas.get(n) ?? []) ?? []);
+function analizarIva(hojas, actual, leerLibroIVA, leerLibroBC) {
+  const movimientos = leerLibroBC && hojaDe(hojas, 'MovimientosIVA'); // solo llega el lector cuando la empresa es de Business Central
+  const lineas = movimientos ? numerarRepetidas(leerLibroBC(movimientos) ?? []) : ['ImptoReper', 'ImptoSopor'].flatMap((n) => leerLibroIVA(hojas.get(n) ?? []) ?? []);
   // las líneas corregidas a mano en la aplicación se comparan también con lo que decían antes (orig)
   const hay = [...actual.factE, ...actual.factR];
   const originales = new Set(hay.map((l) => l.orig).filter(Boolean));
@@ -96,15 +105,16 @@ function analizarNominas(hojas, actual) {
   return { leidos: leidos.length, nuevos: leidos.filter((n) => !Object.keys(actual.nominas[n.anio]?.[n.mes] ?? {}).some((k) => !k.startsWith('c_'))) };
 }
 
-export function analizar(hojas, actual, leerLibroIVA) {
-  return { iva: analizarIva(hojas, actual, leerLibroIVA), extractos: analizarExtractos(hojas, actual), nominas: analizarNominas(hojas, actual) };
+export function analizar(hojas, actual, leerLibroIVA, leerLibroBC) {
+  return { iva: analizarIva(hojas, actual, leerLibroIVA, leerLibroBC), extractos: analizarExtractos(hojas, actual), nominas: analizarNominas(hojas, actual) };
 }
 
-export function crearLibroConciliacion({ db, S, esc, render, cargar, puede, leerLibroIVA, leerXlsx, guardarGrande, guardarRegistro, ordenarIva }) {
+export function crearLibroConciliacion({ db, S, esc, render, cargar, puede, leerLibroIVA, leerLibroBC, leerXlsx, guardarGrande, guardarRegistro, ordenarIva }) {
   const E = { ocupado: false, msg: '', error: '', nombre: '', empresa: null, hojas: null, plan: null, hecho: '' };
   const eur = (n) => Number(n || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const fdia = (s) => String(s ?? '').split('-').reverse().join('/');
   const paso = (t) => { E.msg = t; render(); };
+  const comparar = async () => analizar(E.hojas, await loQueHay(E.empresa.id), leerLibroIVA, esBC(E.empresa) ? leerLibroBC : null);
 
   const registros = async (empresaId, tipo) => {
     const { data, error } = await db.from('registros').select('id,ejercicio,datos').eq('empresa_id', empresaId).eq('tipo', tipo).order('id');
@@ -128,13 +138,13 @@ export function crearLibroConciliacion({ db, S, esc, render, cargar, puede, leer
       const libro = await zip.file('xl/workbook.xml')?.async('string');
       if (!libro) throw new Error('No es un Excel .xlsx.');
       const nombres = [...libro.matchAll(/<(?:\w+:)?sheet\b[^>]*?\bname="([^"]*)"/g)].map((m) => m[1]).filter(HOJAS);
-      if (!nombres.length) throw new Error('No encuentro las pestañas ImptoReper, ImptoSopor, CosSal ni ExCta….');
+      if (!nombres.length) throw new Error('No encuentro las pestañas ImptoReper, ImptoSopor, MovimientosIVA, CosSal ni ExCta….');
       E.hojas = new Map();
       for (const [i, n] of nombres.entries()) { paso(`Leyendo la pestaña ${n} (${i + 1} de ${nombres.length})…`); E.hojas.set(n, await leerXlsx(buffer, window.JSZip, n)); }
       E.empresa = empresaDelLibro(E.hojas, S.empresas);
       if (!E.empresa) throw new Error('No sé de qué empresa es: el NIF de la cabecera de las pestañas no coincide con una sola empresa de la aplicación.');
       paso('Comparando con lo que ya hay…');
-      E.plan = analizar(E.hojas, await loQueHay(E.empresa.id), leerLibroIVA);
+      E.plan = await comparar();
     } catch (err) { E.error = err.message; }
     E.ocupado = false; E.msg = ''; render();
   }
@@ -145,11 +155,11 @@ export function crearLibroConciliacion({ db, S, esc, render, cargar, puede, leer
     const id = E.empresa.id, src = E.nombre;
     try {
       paso('Comparando otra vez con lo que hay…');
-      const plan = analizar(E.hojas, await loQueHay(id), leerLibroIVA);
+      const plan = await comparar();
       for (const s of ['E', 'R']) {
         if (!plan.iva[s].length) continue;
         paso(`Guardando el libro de IVA ${s === 'E' ? 'repercutido' : 'soportado'}…`);
-        await guardarGrande(`fact-${s}`, id, plan.iva[s].map((l) => ({ ...l, src })), (l) => [l.factura, l.nif, l.ff, l.base, l.cuota, l.codigo, l.asiento].join('|'));
+        await guardarGrande(`fact-${s}`, id, plan.iva[s].map((l) => ({ ...l, src })), (l) => [l.factura, l.nif, l.ff, l.base, l.cuota, l.codigo, l.asiento].join('|') + (l.rep ? `#${l.rep}` : ''));
       }
       if (plan.iva.E.length + plan.iva.R.length) await ordenarIva(id);
       if (plan.extractos.nuevos.length) {
@@ -169,7 +179,7 @@ export function crearLibroConciliacion({ db, S, esc, render, cargar, puede, leer
       }
       await cargar();
       E.hecho = `Cargado en ${E.empresa.nombre}: ${plan.iva.E.length} líneas de IVA repercutido, ${plan.iva.R.length} de soportado, ${plan.extractos.nuevos.length} movimientos de cuentas y ${plan.nominas.nuevos.length} meses de nóminas.`;
-      E.plan = analizar(E.hojas, await loQueHay(id), leerLibroIVA);
+      E.plan = await comparar();
     } catch (err) { E.error = `${err.message}. Puede volver a pulsar «Cargar»: lo ya guardado no se repite.`; }
     E.ocupado = false; E.msg = ''; render();
   }
@@ -179,7 +189,9 @@ export function crearLibroConciliacion({ db, S, esc, render, cargar, puede, leer
     const fila = (q, leidas, nuevas, nota = '') => `<tr><td>${q}</td><td class="num">${leidas}</td><td class="num"><b>${nuevas}</b></td><td>${nota}</td></tr>`;
     const detalle = (titulo, cab, filas) => (filas.length ? `<details style="margin:.4rem 0"><summary>${titulo} (${filas.length})</summary><div class="wrap alto"><table class="tabla" style="width:auto"><thead><tr>${cab.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${filas.map((f) => `<tr>${f.map((v) => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>` : '');
     const iva = (l) => [fdia(l.fecha), l.factura, l.nombre, eur(l.base), eur(l.cuota), l.codigo];
+    const sinCodigo = [...P.iva.E, ...P.iva.R].filter((l) => l.codigo === 'SIN.DATOS').length;
     return `<p><b>${esc(E.empresa.nombre)}</b> · ${esc(E.nombre)}</p>
+      ${sinCodigo ? `<p class="d-ko">⚠ ${sinCodigo} líneas de IVA nuevas sin código de impuesto (SIN.DATOS): revíselas después de cargar.</p>` : ''}
       <div class="wrap"><table class="tabla" style="width:auto"><thead><tr><th>Información</th><th>En el Excel</th><th>Nuevo</th><th></th></tr></thead><tbody>
       ${fila('Libro de IVA repercutido y soportado', P.iva.leidas, P.iva.E.length + P.iva.R.length, `${P.iva.E.length} repercutidas · ${P.iva.R.length} soportadas`)}
       ${fila('Extractos de cuentas', P.extractos.leidos, P.extractos.nuevos.length, P.extractos.anteriores ? `${P.extractos.anteriores} anteriores al ${fdia(P.extractos.arranque)} no se cargan (contarían dos veces los saldos)` : '')}
@@ -193,7 +205,7 @@ export function crearLibroConciliacion({ db, S, esc, render, cargar, puede, leer
   function panel() {
     if (!puede()) return '';
     return `<section class="dsec no-print"><h3>Excel de conciliación completo</h3>
-      <p class="hint">El libro «INFORMACION CONCILIACION IMPUESTOS» de una empresa: se cargan sus libros de IVA (ImptoReper, ImptoSopor), los costes salariales (CosSal) y los extractos (ExCta…). Primero se enseña lo que es nuevo; lo que ya está en la aplicación no se duplica ni se cambia.</p>
+      <p class="hint">El libro «INFORMACION CONCILIACION IMPUESTOS» de una empresa: se cargan sus libros de IVA (ImptoReper, ImptoSopor), los costes salariales (CosSal) y los extractos (ExCta…). Primero se enseña lo que es nuevo; lo que ya está en la aplicación no se duplica ni se cambia.${esBC(S.empresas.find((x) => x.id === S.sel)) ? ' En esta empresa (Business Central) el IVA se toma de la pestaña MovimientosIVA.' : ''}</p>
       <input type="file" accept=".xlsx,.xlsm" data-libro="fichero"${E.ocupado ? ' disabled' : ''}>
       ${E.msg ? `<p class="dash-s">⏳ ${esc(E.msg)}</p>` : ''}${E.error ? `<p class="d-ko">✖ ${esc(E.error)}</p>` : ''}${E.hecho ? `<p class="d-ok">✓ ${esc(E.hecho)}</p>` : ''}
       ${E.plan ? resumen() : ''}</section>`;

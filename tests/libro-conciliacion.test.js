@@ -43,3 +43,16 @@ test('la empresa se reconoce por el NIF de la cabecera', async () => {
   assert.strictEqual(empresaDelLibro(h, [{ nombre: 'Prueba', cif: 'B12345678' }, { nombre: 'Otra', cif: 'B2' }]).nombre, 'Prueba');
   assert.strictEqual(empresaDelLibro(h, [{ nombre: 'Otra', cif: 'B2' }]), null);
 });
+
+test('en Business Central (solo Fertinova) el IVA sale de MovimientosIVA y no se pierden apuntes idénticos', async () => {
+  const { analizar, esBC, HOJAS } = await cargar();
+  assert.ok(HOJAS('MovimientosIVA'));
+  assert.deepStrictEqual([esBC({ nombre: 'FERTINOVA' }), esBC({ nombre: 'Otra' }), esBC({ nombre: 'Otra', datos: { programa: 'BC' } })], [true, false, true]);
+  const h = hojas().set('MovimientosIVA', [['x']]);
+  const l = { factura: 'V1', nif: 'B1', base: 10, cuota: 2.1, codigo: 'R.NC.NR', ff: '2026-01-01', asiento: '', sentido: 'E' };
+  const actual = { factE: [], factR: [], movs: [], manuales: [], nominas: {} };
+  const d365 = () => null, bc = () => [{ ...l }, { ...l }];
+  assert.deepStrictEqual(analizar(h, actual, d365, bc).iva.E.map((x) => x.rep ?? 1), [1, 2]);
+  assert.strictEqual(analizar(h, actual, d365, null).iva.leidas, 0, 'las demás empresas siguen leyendo ImptoReper e ImptoSopor');
+  assert.strictEqual(analizar(h, { ...actual, factE: [l, { ...l, rep: 2 }] }, d365, bc).iva.E.length, 0, 'volver a cargarlo no duplica');
+});
