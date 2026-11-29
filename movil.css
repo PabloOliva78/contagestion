@@ -54,9 +54,12 @@
   html.movil .vista .inicio > *, html.movil .vista [style*="grid-template-columns"] { min-width: 0; }
 
   /* ---------- botones y casillas para el dedo ---------- */
-  html.movil button, html.movil select, html.movil input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]) { min-height: 38px; }
-  html.movil input:not([type=checkbox]):not([type=radio]):not([type=range]), html.movil select, html.movil textarea { font-size: 16px !important; } /* menos de 16 px hace que el iPhone amplíe la pantalla al escribir */
-  html.movil input[type=checkbox], html.movil input[type=radio] { width: 20px; height: 20px; }
+  html.tab .vista .ctas .css-flex .tnom td.in input { min-width: 0 !important; width: 100% !important; font-size: 1em !important; } /* extractos de cuentas: la casilla se ajusta a su columna */
+  html.movil button:not(table button), html.movil select:not(table select),html.movil input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not(table input) { min-height: 38px; }
+  html.tel input:not([type=checkbox]):not([type=radio]):not([type=range]), html.tel select, html.tel textarea { font-size: 16px !important; } /* menos de 16 px hace que el iPhone amplíe la pantalla al escribir */
+  /* en tablet las casillas de las tablas conservan la letra de la tabla: con 16 px los importes y las fechas salían cortados */
+  html.tab input:not([type=checkbox]):not([type=radio]):not([type=range]):not(table input), html.tab select:not(table select), html.tab textarea:not(table textarea) { font-size: 16px !important; }
+  html.movil input[type=checkbox]:not(table input), html.movil input[type=radio]:not(table input) { width: 20px; height: 20px; }
   html.movil .vista textarea, html.movil .vista .dropzone { max-width: 100%; box-sizing: border-box; }
   html.movil .exp-pop { max-width: 92vw; }
 
