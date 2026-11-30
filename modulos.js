@@ -2,11 +2,11 @@
 // Tres tipos de pestaña: lista de registros (tabla `registros`), ficha (`empresas.datos`)
 // y documental (huecos con fecha, referencia y archivo en Storage, bucket `documentos`).
 import { clasificar, nifDe, lineasPagina, leerCenso, leerActividades, leerObligaciones, leerSituacion,
-  leerRepresentantes, leerParticipes, leerLocal, leerXlsx, leerSYS, resumenSYS, leerSituacionCompleta, leerLibroIVA, leerLibroBC, leerMayor, leerMayorPdf, prefijoAsiento, fundaeFilas, leerSII, conciliarSII, conciliarSiiCompleta, normFac, normNif, rangoPeriodo, MARGEN_SII, calcular303, calcularRet, calcular349, calcular349Ops, casillasPDF, cabeceraPresentado, valoresPresentado } from './lectores.js?v=315';
+  leerRepresentantes, leerParticipes, leerLocal, leerXlsx, leerSYS, resumenSYS, leerSituacionCompleta, leerLibroIVA, leerLibroBC, completarNumeroMov, leerMayor, leerMayorPdf, prefijoAsiento, fundaeFilas, leerSII, conciliarSII, conciliarSiiCompleta, normFac, normNif, rangoPeriodo, MARGEN_SII, calcular303, calcularRet, calcular349, calcular349Ops, casillasPDF, cabeceraPresentado, valoresPresentado } from './lectores.js?v=622';
 
 import { CAB_SII } from './siicab.js?v=1';
 import { crearRegistral } from './registral.js?v=15';
-import { crearModelos } from './modelos.js?v=616';
+import { crearModelos } from './modelos.js?v=622';
 import { crearModelos2 } from './modelos2.js?v=13';
 import { crearModelos3 } from './modelos3.js?v=6';
 import { crearCierre } from './cierre.js?v=5';
@@ -28,7 +28,8 @@ import { crearTransProv } from './transprov.js?v=12';
 import { paisDeSiglas, datalistPaises, NOMBRE_PAIS } from './paises.js?v=3';
 import { leerRegistro } from './cachelibros.js?v=1';
 import { tipoEn, periodoPrevio } from './tipos.js?v=618';
-import { crearLibroConciliacion } from './libro-conciliacion.js?v=620';
+import { crearLibroConciliacion } from './libro-conciliacion.js?v=622';
+import { crearQuitarExcel } from './quitar-excel.js?v=622';
 import { crearVencimientos } from './vencimientos.js?v=612';
 import { abrirD365, precalentarD365, listarLibrosD365, bajarLibroD365 } from './d365.js?v=8';
 import { leer200 } from './pdf200.js?v=1';
@@ -1103,6 +1104,27 @@ export function crearModulos(c) {
     }
     return leerXlsx(buf, window.JSZip);
   }
+  // Business Central: a las facturas cargadas antes sin asiento se les pone el «Nº mov.», para que al volver a cargar el archivo no entren repetidas
+  async function completarAsientosBC(empresaId, lineas) {
+    const libros = [];
+    for (const t of ['fact-E', 'fact-R']) {
+      if (lote) { const c = await entradaLote(t, empresaId); libros.push({ t, filas: c.filas, c }); continue; }
+      const { data, error } = await db.from('registros').select('id,datos').eq('empresa_id', empresaId).eq('tipo', t).order('id').limit(1).maybeSingle();
+      if (error) throw new Error(`no se pudo leer ${t} (${error.message}); no se ha guardado nada`);
+      libros.push({ t, filas: data?.datos?.filas ?? [], data });
+    }
+    const M = completarNumeroMov(libros.flatMap((x) => x.filas), lineas);
+    for (const x of libros) {
+      if (!x.filas.some((l) => M.has(l))) continue;
+      const filas = x.filas.map((l) => M.get(l) ?? l);
+      if (x.c) { x.c.filas = filas; x.c.sucio = true; } else {
+        const err = await guardarRegistro(x.data, { empresa_id: empresaId, tipo: x.t, ejercicio: null, datos: { ...x.data.datos, filas } });
+        if (err) throw new Error(err);
+      }
+      GR.set(`${x.t}|${empresaId}`, filas);
+    }
+    return M.size;
+  }
   // Libro de IVA del ERP o consulta del SII: se reconoce por las cabeceras
   async function ingestaIVA(f, empresaId) {
     const filas = await filasExcel(f);
@@ -1121,6 +1143,7 @@ export function crearModulos(c) {
     const lib = bc ?? leerLibroIVA(filas);
     if (lib) {
       const partes = [];
+      if (bc) { const n = await completarAsientosBC(empresaId, bc); if (n) partes.push(`asiento puesto en ${n} facturas que ya estaban`); }
       // Libro del mes que deja la tarea semanal de D365 (D365_<SIGLA>_<Repercutido|Soportado>_<AAAA-MM>.xlsx): cada semana trae el mes acumulado,
       // así que primero se quitan las líneas que aportó la carga anterior de ese mismo archivo (facturas corregidas o anuladas) y luego se añaden las nuevas: nunca se duplican.
       const marcasNsl = new Set(); // las R.NAC.NS marcadas «NS localización» a mano se conservan al recargar el archivo
@@ -5926,8 +5949,10 @@ export function crearModulos(c) {
   const M10b = crearReglFac({ S, esc, render, db, puede }); // Reglamento de facturación (RD 1619/2012), como la Ley del IVA
   Object.assign(tabs, M10b.tabs); Object.assign(badges, M10b.badges);
   // Excel de conciliación completo (Entrada de información)
-  const MLIB = crearLibroConciliacion({ db, S, esc, render, cargar, puede, leerLibroIVA, leerLibroBC, leerXlsx, guardarGrande, guardarRegistro, ordenarIva: async (id) => { await moverIspA(id); await moverSueA(id); } });
-  { const asi = tabs.asi[2]; tabs.asi[2] = () => MLIB.panel() + asi(); }
+  const MLIB = crearLibroConciliacion({ db, S, esc, render, cargar, puede, leerLibroIVA, leerLibroBC, completarNumeroMov, completarAsientos: completarAsientosBC, leerXlsx, guardarGrande, guardarRegistro, ordenarIva: async (id) => { await moverIspA(id); await moverSueA(id); } });
+  // Quitar de una empresa lo cargado desde Excel (Entrada de información)
+  const MQUI = crearQuitarExcel({ db, S, esc, render, cargar, puede, empresa, olvidar: (id) => { [...GR.keys()].filter((k) => k.endsWith(`|${id}`)).forEach((k) => GR.delete(k)); M4.olvidar(id); chkR = null; } });
+  { const asi = tabs.asi[2]; tabs.asi[2] = () => MLIB.panel() + asi() + MQUI.panel(); }
   const MVEN = crearVencimientos({ S, esc, render, eventosCal, hoyUtc }); // avisos de vencimientos (bloque 1)
   Object.assign(tabs, MVEN.tabs); Object.assign(badges, MVEN.badges);
   // Cierre del mes (bloque 1): pestaña nueva que solo lee; modelos de cada mes según la misma regla del cuadro de mando

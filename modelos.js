@@ -1323,5 +1323,6 @@ export function crearModelos(c) {
       return n ? { t: `${n} líneas ${ej}`, c: 'amar' } : { t: 'Sin datos' };
     },
   };
-  return { tabs, kinds, acciones, adif, badges, intraIngesta, intraResumen, oblIntE, intraImportes, importe592, importe583 };
+  const olvidar = (id) => [...BIG.keys()].filter((k) => k.endsWith(`|${id}`)).forEach((k) => BIG.delete(k)); // tras quitar datos: se vuelven a leer
+  return { olvidar, tabs, kinds, acciones, adif, badges, intraIngesta, intraResumen, oblIntE, intraImportes, importe592, importe583 };
 }

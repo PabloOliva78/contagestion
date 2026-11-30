@@ -37,15 +37,20 @@ function queFalta(nuevas, hay, clave) {
   return nuevas.filter((x) => { const k = clave(x), u = (uso.get(k) || 0) + 1; uso.set(k, u); return u > (cuantos.get(k) || 0); });
 }
 
-function analizarIva(hojas, actual, leerLibroIVA, leerLibroBC) {
+function analizarIva(hojas, actual, leerLibroIVA, leerLibroBC, completarNumeroMov) {
   const movimientos = leerLibroBC && hojaDe(hojas, 'MovimientosIVA'); // solo llega el lector cuando la empresa es de Business Central
   const lineas = movimientos ? numerarRepetidas(leerLibroBC(movimientos) ?? []) : ['ImptoReper', 'ImptoSopor'].flatMap((n) => leerLibroIVA(hojas.get(n) ?? []) ?? []);
   // las líneas corregidas a mano en la aplicación se comparan también con lo que decían antes (orig)
-  const hay = [...actual.factE, ...actual.factR];
+  const guardadas = [...actual.factE, ...actual.factR];
+  // Business Central: las ya cargadas sin asiento reciben su «Nº mov.» y, las que ya lo tienen, se reconocen por él
+  const completar = movimientos && completarNumeroMov ? completarNumeroMov(guardadas, lineas) : new Map();
+  const hay = guardadas.map((l) => completar.get(l) ?? l);
+  const delExcel = new Set(movimientos ? lineas.map((l) => l.asiento).filter(Boolean) : []);
+  const conMov = new Set(hay.map((l) => l.asiento).filter((a) => delExcel.has(a)));
   const originales = new Set(hay.map((l) => l.orig).filter(Boolean));
   const clave = (l) => [texto(l.factura).toUpperCase(), nifN(l.nif), dos(l.base), dos(l.cuota), texto(l.codigo)].join('|');
-  const faltan = queFalta(lineas, hay, clave).filter((l) => !originales.has([l.factura, l.nif, l.ff, l.base, l.cuota, l.codigo, l.asiento].join('|')));
-  return { leidas: lineas.length, E: faltan.filter((l) => l.sentido === 'E'), R: faltan.filter((l) => l.sentido === 'R') };
+  const faltan = queFalta(lineas.filter((l) => !conMov.has(l.asiento)), hay.filter((l) => !conMov.has(l.asiento)), clave).filter((l) => !originales.has([l.factura, l.nif, l.ff, l.base, l.cuota, l.codigo, l.asiento].join('|')));
+  return { leidas: lineas.length, lineas, completar: completar.size, E: faltan.filter((l) => l.sentido === 'E'), R: faltan.filter((l) => l.sentido === 'R') };
 }
 
 // Número de asiento sin prefijo ni ceros: «PN-01000487», «PN1000487» y «01000487» son el mismo.
@@ -105,16 +110,16 @@ function analizarNominas(hojas, actual) {
   return { leidos: leidos.length, nuevos: leidos.filter((n) => !Object.keys(actual.nominas[n.anio]?.[n.mes] ?? {}).some((k) => !k.startsWith('c_'))) };
 }
 
-export function analizar(hojas, actual, leerLibroIVA, leerLibroBC) {
-  return { iva: analizarIva(hojas, actual, leerLibroIVA, leerLibroBC), extractos: analizarExtractos(hojas, actual), nominas: analizarNominas(hojas, actual) };
+export function analizar(hojas, actual, leerLibroIVA, leerLibroBC, completarNumeroMov) {
+  return { iva: analizarIva(hojas, actual, leerLibroIVA, leerLibroBC, completarNumeroMov), extractos: analizarExtractos(hojas, actual), nominas: analizarNominas(hojas, actual) };
 }
 
-export function crearLibroConciliacion({ db, S, esc, render, cargar, puede, leerLibroIVA, leerLibroBC, leerXlsx, guardarGrande, guardarRegistro, ordenarIva }) {
+export function crearLibroConciliacion({ db, S, esc, render, cargar, puede, leerLibroIVA, leerLibroBC, completarNumeroMov, completarAsientos, leerXlsx, guardarGrande, guardarRegistro, ordenarIva }) {
   const E = { ocupado: false, msg: '', error: '', nombre: '', empresa: null, hojas: null, plan: null, hecho: '' };
   const eur = (n) => Number(n || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const fdia = (s) => String(s ?? '').split('-').reverse().join('/');
   const paso = (t) => { E.msg = t; render(); };
-  const comparar = async () => analizar(E.hojas, await loQueHay(E.empresa.id), leerLibroIVA, esBC(E.empresa) ? leerLibroBC : null);
+  const comparar = async () => analizar(E.hojas, await loQueHay(E.empresa.id), leerLibroIVA, esBC(E.empresa) ? leerLibroBC : null, completarNumeroMov);
 
   const registros = async (empresaId, tipo) => {
     const { data, error } = await db.from('registros').select('id,ejercicio,datos').eq('empresa_id', empresaId).eq('tipo', tipo).order('id');
@@ -156,6 +161,7 @@ export function crearLibroConciliacion({ db, S, esc, render, cargar, puede, leer
     try {
       paso('Comparando otra vez con lo que hay…');
       const plan = await comparar();
+      if (plan.iva.completar) { paso('Poniendo el asiento en las facturas que ya estaban…'); await completarAsientos(id, plan.iva.lineas); }
       for (const s of ['E', 'R']) {
         if (!plan.iva[s].length) continue;
         paso(`Guardando el libro de IVA ${s === 'E' ? 'repercutido' : 'soportado'}…`);
@@ -178,20 +184,21 @@ export function crearLibroConciliacion({ db, S, esc, render, cargar, puede, leer
         if (err) throw new Error(err);
       }
       await cargar();
-      E.hecho = `Cargado en ${E.empresa.nombre}: ${plan.iva.E.length} líneas de IVA repercutido, ${plan.iva.R.length} de soportado, ${plan.extractos.nuevos.length} movimientos de cuentas y ${plan.nominas.nuevos.length} meses de nóminas.`;
+      E.hecho = `${plan.iva.completar ? `Asiento puesto en ${plan.iva.completar} facturas que ya estaban. ` : ''}Cargado en ${E.empresa.nombre}: ${plan.iva.E.length} líneas de IVA repercutido, ${plan.iva.R.length} de soportado, ${plan.extractos.nuevos.length} movimientos de cuentas y ${plan.nominas.nuevos.length} meses de nóminas.`;
       E.plan = await comparar();
     } catch (err) { E.error = `${err.message}. Puede volver a pulsar «Cargar»: lo ya guardado no se repite.`; }
     E.ocupado = false; E.msg = ''; render();
   }
 
   function resumen() {
-    const P = E.plan, total = P.iva.E.length + P.iva.R.length + P.extractos.nuevos.length + P.nominas.nuevos.length;
+    const P = E.plan, nuevos = P.iva.E.length + P.iva.R.length + P.extractos.nuevos.length + P.nominas.nuevos.length, total = nuevos + P.iva.completar;
     const fila = (q, leidas, nuevas, nota = '') => `<tr><td>${q}</td><td class="num">${leidas}</td><td class="num"><b>${nuevas}</b></td><td>${nota}</td></tr>`;
     const detalle = (titulo, cab, filas) => (filas.length ? `<details style="margin:.4rem 0"><summary>${titulo} (${filas.length})</summary><div class="wrap alto"><table class="tabla" style="width:auto"><thead><tr>${cab.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${filas.map((f) => `<tr>${f.map((v) => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>` : '');
     const iva = (l) => [fdia(l.fecha), l.factura, l.nombre, eur(l.base), eur(l.cuota), l.codigo];
     const sinCodigo = [...P.iva.E, ...P.iva.R].filter((l) => l.codigo === 'SIN.DATOS').length;
     return `<p><b>${esc(E.empresa.nombre)}</b> · ${esc(E.nombre)}</p>
       ${sinCodigo ? `<p class="d-ko">⚠ ${sinCodigo} líneas de IVA nuevas sin código de impuesto (SIN.DATOS): revíselas después de cargar.</p>` : ''}
+      ${P.iva.completar ? `<p><b>${P.iva.completar}</b> facturas ya cargadas no tienen asiento: se les pondrá su «Nº mov.» (no se duplican).</p>` : ''}
       <div class="wrap"><table class="tabla" style="width:auto"><thead><tr><th>Información</th><th>En el Excel</th><th>Nuevo</th><th></th></tr></thead><tbody>
       ${fila('Libro de IVA repercutido y soportado', P.iva.leidas, P.iva.E.length + P.iva.R.length, `${P.iva.E.length} repercutidas · ${P.iva.R.length} soportadas`)}
       ${fila('Extractos de cuentas', P.extractos.leidos, P.extractos.nuevos.length, P.extractos.anteriores ? `${P.extractos.anteriores} anteriores al ${fdia(P.extractos.arranque)} no se cargan (contarían dos veces los saldos)` : '')}
@@ -200,7 +207,7 @@ export function crearLibroConciliacion({ db, S, esc, render, cargar, puede, leer
       ${detalle('Ver las facturas recibidas nuevas', ['Fecha', 'Factura', 'Nombre', 'Base', 'Cuota', 'Código'], P.iva.R.map(iva))}
       ${detalle('Ver los movimientos de cuentas nuevos', ['Fecha', 'Cuenta', 'Asiento', 'Concepto', 'Debe', 'Haber'], P.extractos.nuevos.map((l) => [fdia(l.fecha), l.cuenta, l.asiento, l.desc, eur(l.debe), eur(l.haber)]))}
       ${detalle('Ver los meses de nóminas nuevos', ['Mes', 'Salarios', 'SS empresa', 'SS trabajador', 'Retenciones', 'Líquido'], P.nominas.nuevos.map((n) => [`${n.mes}/${n.anio}`, eur(n.datos.salarios), eur(n.datos.ssEmp), eur(n.datos.ssTrab), eur(n.datos.ret), eur(n.datos.liquido)]))}
-      <p>${total ? `<button class="small primary" data-libro-act="cargar"${E.ocupado ? ' disabled' : ''}>Cargar en ${esc(E.empresa.siglas || E.empresa.nombre)} (${total} datos nuevos)</button> ` : '<span class="d-ok">✓ No hay nada nuevo que cargar.</span> '}<button class="small" data-libro-act="cerrar"${E.ocupado ? ' disabled' : ''}>Cerrar</button></p>`;
+      <p>${total ? `<button class="small primary" data-libro-act="cargar"${E.ocupado ? ' disabled' : ''}>Cargar en ${esc(E.empresa.siglas || E.empresa.nombre)} (${nuevos} datos nuevos${P.iva.completar ? ` y ${P.iva.completar} asientos` : ''})</button> ` : '<span class="d-ok">✓ No hay nada nuevo que cargar.</span> '}<button class="small" data-libro-act="cerrar"${E.ocupado ? ' disabled' : ''}>Cerrar</button></p>`;
   }
   function panel() {
     if (!puede()) return '';

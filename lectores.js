@@ -439,7 +439,7 @@ export function leerLibroBC(filas) {
   const H = Array.from(filas[h], (x) => sinTildes(x).replace(/[º°]/g, '').replace(/[^a-z0-9%]+/g, ' ').trim()), c = (n) => H.indexOf(n);
   const I = { neg: c('grupo contable iva negocio'), prod: c('grupo contable iva prod'), fiva: c('fecha de iva'), freg: c('fecha registro'), doc: c('n documento'), tipo: c('tipo'), base: c('base imponible'),
     piva: c('% iva'), cuota: c('cuota impuesto'), calc: c('tipo calculo iva'), nif: c('cif nif'), fac: c('factura'), nom: c('nombre'), conv: c('conversion d365'), fdoc: c('fecha documento'),
-    bs: c('base imponible signo'), cs: c('cuota impuesto signo'), auto: c('% autorepercutido') };
+    bs: c('base imponible signo'), cs: c('cuota impuesto signo'), auto: c('% autorepercutido'), mov: c('n mov') };
   const vacio = (v) => v === null || v === undefined || v === '';
   const out = [];
   for (const r of filas.slice(h + 1)) {
@@ -459,10 +459,28 @@ export function leerLibroBC(filas) {
     const fecha = fechaIso(r[I.fiva]) || fechaIso(r[I.freg]);
     const factura = String((I.fac >= 0 && r[I.fac]) || r[I.doc] || '').trim();
     if (!factura) continue;
-    out.push({ asiento: '', factura, fecha, ff: fechaIso(r[I.fdoc]) || fecha, nif: String(r[I.nif] ?? '').trim().toUpperCase(), nombre: String(r[I.nom] ?? '').trim(),
+    const asiento = I.mov >= 0 ? String(r[I.mov] ?? '').trim() : ''; // el asiento de cada factura es el «Nº mov.»
+    out.push({ asiento, factura, fecha, ff: fechaIso(r[I.fdoc]) || fecha, nif: String(r[I.nif] ?? '').trim().toUpperCase(), nombre: String(r[I.nom] ?? '').trim(),
       base, pct, cuota, codigo, sentido: venta ? 'E' : 'R' });
   }
   return out.length ? out : null;
+}
+
+// Facturas de Business Central cargadas antes sin asiento: se les pone el «Nº mov.» de la línea igual del archivo (cada número se usa una sola vez).
+// «hay» son las líneas guardadas (repercutido y soportado juntos: alguna puede haberse movido de libro). Devuelve línea antigua → línea completada.
+export function completarNumeroMov(hay, nuevas) {
+  const clave = (l) => [l.factura, l.nif, l.ff, l.base, l.cuota, l.codigo].join('|');
+  // las líneas corregidas a mano se reconocen por lo que decían antes (orig = la clave sin corregir más el asiento)
+  const claveDe = (l) => (l.orig ? l.orig.split('|').slice(0, 6).join('|') : clave(l));
+  const usados = new Set(hay.map((l) => String(l.asiento ?? '')).filter(Boolean)), libres = new Map();
+  for (const n of nuevas) if (n.asiento && !usados.has(n.asiento)) { const k = clave(n); (libres.get(k) ?? libres.set(k, []).get(k)).push(n.asiento); }
+  const out = new Map();
+  for (const l of hay) {
+    if (l.manual || String(l.asiento ?? '')) continue;
+    const asiento = libres.get(claveDe(l))?.shift();
+    if (asiento) out.set(l, { ...l, asiento, ...(l.orig ? { orig: `${claveDe(l)}|${asiento}` } : {}) });
+  }
+  return out;
 }
 
 // ---------- Coherencia código de impuesto (contabilidad) ↔ forma de declarar la factura en el SII ----------

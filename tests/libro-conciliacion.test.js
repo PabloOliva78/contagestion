@@ -56,3 +56,27 @@ test('en Business Central (solo Fertinova) el IVA sale de MovimientosIVA y no se
   assert.strictEqual(analizar(h, actual, d365, null).iva.leidas, 0, 'las demás empresas siguen leyendo ImptoReper e ImptoSopor');
   assert.strictEqual(analizar(h, { ...actual, factE: [l, { ...l, rep: 2 }] }, d365, bc).iva.E.length, 0, 'volver a cargarlo no duplica');
 });
+
+const lectores = () => import('file:///' + (__dirname + '/../lectores.js').replace(/\\/g, '/'));
+
+test('Business Central: el asiento es el «Nº mov.» y se completa en lo ya cargado sin duplicar', async () => {
+  const { analizar } = await cargar();
+  const { leerLibroBC, completarNumeroMov } = await lectores();
+  const filas = [['Nº mov.', 'Grupo contable IVA negocio', 'Grupo contable IVA prod.', 'Fecha de IVA', 'Nº documento', 'Tipo', 'Base Imponible', '% IVA', 'Cuota Impuesto', 'CIF/NIF', 'Factura', 'Conversion D365'],
+    [6683, 'NAC', 'IVA21', 45664, 'D1', 'Venta', -100, 21, -21, 'B1', 'V1', 'R.NC.NR'],
+    [6684, 'NAC', 'IVA21', 45664, 'D1', 'Venta', -100, 21, -21, 'B1', 'V1', 'R.NC.NR']];
+  const leidas = leerLibroBC(filas);
+  assert.deepStrictEqual(leidas.map((l) => l.asiento), ['6683', '6684']);
+  const vieja = { ...leidas[0], asiento: '' };
+  const editada = { ...leidas[1], asiento: '', nombre: 'corregido', cuota: 20, orig: ['V1', 'B1', leidas[1].ff, 100, 21, 'R.NC.NR', ''].join('|') };
+  const M = completarNumeroMov([vieja, editada], leidas);
+  assert.deepStrictEqual([M.get(vieja).asiento, M.get(editada).asiento, M.get(editada).cuota], ['6683', '6684', 20]);
+  assert.ok(M.get(editada).orig.endsWith('|6684'));
+  assert.strictEqual(completarNumeroMov([...M.values()], leidas).size, 0);
+  const h = new Map([['MovimientosIVA', filas]]), base = { movs: [], manuales: [], nominas: {} };
+  const ver = (factE) => analizar(h, { ...base, factE, factR: [] }, () => null, leerLibroBC, completarNumeroMov).iva;
+  assert.deepStrictEqual([ver([vieja, editada]).completar, ver([vieja, editada]).E.length], [2, 0]);
+  assert.deepStrictEqual([ver([...M.values()]).completar, ver([...M.values()]).E.length], [0, 0]);
+  assert.deepStrictEqual(ver([vieja]).E.map((l) => l.asiento), ['6684'], 'la que faltaba entra con su número');
+  assert.deepStrictEqual(ver([{ ...leidas[1] }]).E.map((l) => l.asiento), ['6683']);
+});
