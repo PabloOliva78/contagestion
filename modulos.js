@@ -2,7 +2,7 @@
 // Tres tipos de pestaña: lista de registros (tabla `registros`), ficha (`empresas.datos`)
 // y documental (huecos con fecha, referencia y archivo en Storage, bucket `documentos`).
 import { clasificar, nifDe, lineasPagina, leerCenso, leerActividades, leerObligaciones, leerSituacion,
-  leerRepresentantes, leerParticipes, leerLocal, leerXlsx, leerSYS, resumenSYS, leerSituacionCompleta, leerLibroIVA, leerLibroBC, completarNumeroMov, leerMayor, leerMayorPdf, prefijoAsiento, fundaeFilas, leerSII, conciliarSII, conciliarSiiCompleta, normFac, normNif, rangoPeriodo, MARGEN_SII, calcular303, siiVigente, calcularRet, calcular349, calcular349Ops, casillasPDF, cabeceraPresentado, valoresPresentado } from './lectores.js?v=627';
+  leerRepresentantes, leerParticipes, leerLocal, leerXlsx, leerSYS, resumenSYS, leerSituacionCompleta, leerLibroIVA, leerLibroBC, completarNumeroMov, leerMayor, leerMayorPdf, prefijoAsiento, fundaeFilas, leerSII, conciliarSII, conciliarSiiCompleta, normFac, normNif, rangoPeriodo, MARGEN_SII, calcular303, siiVigente, periodoSii, calcularRet, calcular349, calcular349Ops, casillasPDF, cabeceraPresentado, valoresPresentado } from './lectores.js?v=629';
 
 import { CAB_SII } from './siicab.js?v=1';
 import { crearRegistral } from './registral.js?v=15';
@@ -4033,13 +4033,13 @@ export function crearModulos(c) {
     { let st = nd(), det = '';
       try {
         const mal = []; let hayD = false;
-        meses.forEach((mm) => {
+        [...new Set(meses.map((mm) => periodoSii(sR, ej, mm)))].forEach((mm) => { // meses o, si el SII viene por trimestres, trimestres
           const d = {};
           [['E', E, sE], ['R', R, sR]].forEach(([s, lib, sii]) => { if (lib.length && sii.length) d[s] = conciliarSiiCompleta(s, lib, sii, ej, mm); });
           if (!Object.keys(d).length) return;
           const lado = (s, n) => (d[s] && !d[s].cuadra ? `${n} SII−libro ${fnum(rr(d[s].ts.cuota - d[s].tc.cuota))} ` : '');
           if (['E', 'R'].some((s) => d[s] && (d[s].tc.n || d[s].ts.n))) hayD = true;
-          if (!d.E?.cuadra && d.E || !d.R?.cuadra && d.R) mal.push(`<div class="dash-s">${esc(MESES[+mm - 1].toUpperCase())}: ${lado('E', 'emitidas')}${lado('R', 'recibidas')}</div>`);
+          if (!d.E?.cuadra && d.E || !d.R?.cuadra && d.R) mal.push(`<div class="dash-s">${esc(/T$/.test(mm) ? `${mm[0]}º TRIMESTRE` : MESES[+mm - 1].toUpperCase())}: ${lado('E', 'emitidas')}${lado('R', 'recibidas')}</div>`);
         });
         if (hayD) { st = mal.length ? ko() : ok(); det = mal.slice(0, 6).join('') + (mal.length > 6 ? '<div class="dash-s">…</div>' : ''); }
       } catch (err) { /* sin datos */ }

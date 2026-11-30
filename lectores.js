@@ -604,7 +604,12 @@ export const EXC_RECIBIDAS = ['I.PR.GN', 'I.PR.PRA', 'I.PR.SR', 'I.ALQ', 'I.INT'
 export const MARGEN_SII = 0.10 + 1e-9;
 // Un registro dado de baja en el SII («Anulada») no cuenta en ninguna suma ni conciliación
 export const siiVigente = (s) => !/anulad/i.test(String(s?.estado ?? ''));
-export function conciliarSiiCompleta(sentido, libro, sii, ej, periodo) {
+// En las empresas trimestrales el SII de recibidas viene por trimestres («3T»): un mes se concilia con su trimestre entero
+export function periodoSii(sii, ej, periodo) {
+  return /^\d\d$/.test(periodo) && sii.some((s) => s.sentido === 'R' && s.ej === ej && /^[1-4]T$/.test(s.per)) ? `${Math.ceil(+periodo / 3)}T` : periodo;
+}
+export function conciliarSiiCompleta(sentido, libro, sii, ej, pedido) {
+  const periodo = sentido === 'R' ? periodoSii(sii, ej, pedido) : pedido;
   const r = rangoPeriodo(ej, periodo), emit = sentido === 'E';
   const clave = (fac, nif) => (emit ? normFac(fac) : `${normFac(fac)}|${normNif(nif)}`);
   // las retenciones (I.ALQ, R.I.ALQ, I.PR…) llevan la misma base que la factura y no son IVA: no se cuentan en emitidas (en recibidas ya están en EXC_RECIBIDAS)
@@ -700,7 +705,8 @@ export function conciliarSiiCompleta(sentido, libro, sii, ej, periodo) {
     cuadra: cuad };
 }
 
-export function conciliarSII(sentido, libro, sii, ej, periodo, tol = 0.005) {
+export function conciliarSII(sentido, libro, sii, ej, pedido, tol = 0.005) {
+  const periodo = sentido === 'R' ? periodoSii(sii, ej, pedido) : pedido;
   const r = rangoPeriodo(ej, periodo);
   const emit = sentido === 'E';
   const clave = (x) => (emit ? x.factura : `${x.factura}|${x.nif}`);

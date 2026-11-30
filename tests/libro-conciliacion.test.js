@@ -120,3 +120,12 @@ test('SII: empareja el mismo número escrito con puntos o ceros delante, solo si
     [s('2.600.385', 'B1', 100), s('0030014047', 'B2', 200), s('0.55', 'B9', 10), s('7.7', 'B4', 11)], 2026, '3T');
   assert.deepStrictEqual([c.A.map((x) => x.fac), c.B.map((x) => x.fac), c.C.length], [['55', '77'], ['0.55', '7.7'], 0]);
 });
+
+test('SII trimestral: un mes de recibidas se concilia con su trimestre', async () => {
+  const { conciliarSiiCompleta, periodoSii } = await lectores();
+  const libro = ['2026-07-05', '2026-09-20'].map((fecha, i) => ({ sentido: 'R', factura: 'F' + i, nif: 'B1', fecha, base: 100, cuota: 21, codigo: 'S.NC.NR' }));
+  const sii = libro.map((l) => ({ ...l, ej: 2026, per: '3T', estado: 'Correcta' }));
+  assert.deepStrictEqual([periodoSii(sii, 2026, '08'), periodoSii(sii, 2025, '08'), periodoSii([{ sentido: 'R', ej: 2026, per: '08' }], 2026, '08')], ['3T', '08', '08']);
+  const c = conciliarSiiCompleta('R', libro, sii, 2026, '07');
+  assert.deepStrictEqual([c.cuadra, c.ts.cuota, c.tc.cuota], [true, 42, 42]);
+});
