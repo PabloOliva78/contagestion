@@ -4,10 +4,17 @@ import { leerRegistro } from './cachelibros.js?v=1';
 export function crearCierre({ db, S, esc, render, empOrden, obDelMes, estadoOb, hoyUtc, conciliar, rangoPeriodo, empresa }) {
   const MES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
   const MM12 = MES.map((_, i) => String(i + 1).padStart(2, '0'));
-  const E = { mes: '', resumen: new Map(), cargando: new Set(), todas: false, prog: '', error: '' };
+  const E = { mes: '', cab: '', resumen: new Map(), cargando: new Set(), todas: false, prog: '', error: '' };
   const clave = (id) => `${id}|${S.ejercicio}`;
   const mesDef = () => { const d = new Date(); return Number(S.ejercicio) === d.getFullYear() ? String(Math.max(1, d.getMonth())).padStart(2, '0') : '12'; }; // el mes que se cierra: el anterior al actual
-  const mesSel = () => E.mes || mesDef();
+  // se enseña el mes o trimestre elegido arriba (Periodo); el selector de la pestaña manda hasta que se cambie arriba
+  const mesSel = () => {
+    if (S.periodo !== E.cab) { E.cab = S.periodo; E.mes = ''; }
+    return E.mes || (/^(\d\d|[1-4]T)$/.test(S.periodo) ? S.periodo : mesDef());
+  };
+  const esTri = (p) => /^[1-4]T$/.test(p);
+  const mesesDe = (p) => (esTri(p) ? MM12.slice((+p[0] - 1) * 3, +p[0] * 3) : [p]);
+  const nomPeriodo = (p) => (esTri(p) ? `${p[0]}º trimestre` : MES[+p - 1]);
 
   async function leerLibro(eid, tipo) {
     const { data, error } = await leerRegistro(db, S.perfil?.id, eid, tipo);
@@ -31,6 +38,16 @@ export function crearCierre({ db, S, esc, render, empOrden, obDelMes, estadoOb, 
         try { if (r.R && r.sR) r.cR = conciliar('R', fR, sR, ej, mm).cuadra; } catch { /* sin datos */ }
         out[mm] = r;
       });
+      const trimestral = sR.some((x) => Number(x.ej) === ej && esTri(String(x.per ?? '').trim().toUpperCase()));
+      ['1T', '2T', '3T', '4T'].forEach((q) => {
+        const ms = mesesDe(q), suma = (c) => ms.reduce((s, mm) => s + out[mm][c], 0);
+        const r = { E: suma('E'), R: suma('R'), sE: suma('sE'), sR: sR.filter((x) => (x.ej == null || Number(x.ej) === ej) && ms.some((mm) => perDeMes(x, mm))).length, M: suma('M'), cE: null, cR: null };
+        try { if (r.E && r.sE) r.cE = conciliar('E', fE, sE, ej, q).cuadra; } catch { /* sin datos */ }
+        try {
+          if (r.R && r.sR) { const v = ms.map((mm) => out[mm].cR).filter((c) => c !== null); r.cR = trimestral ? conciliar('R', fR, sR, ej, q).cuadra : v.length ? v.every(Boolean) : null; } // con SII mensual, el trimestre cuadra si cuadran sus meses
+        } catch { /* sin datos */ }
+        out[q] = r;
+      });
       E.resumen.set(k, out);
     } catch (err) { E.error = `${emp.nombre}: ${err.message}`; E.resumen.set(k, null); } // null = no se pudo leer (no se reintenta solo)
     E.cargando.delete(k);
@@ -52,7 +69,9 @@ export function crearCierre({ db, S, esc, render, empOrden, obDelMes, estadoOb, 
   function comprobar(emp, mm) {
     const ej = Number(S.ejercicio), hoy = hoyUtc();
     const R = E.resumen.get(clave(emp.id))?.[mm]; // undefined si aún no se ha revisado
-    const obs = obDelMes(emp, ej, mm).map((o) => ({ o, st: estadoOb(o, hoy) }));
+    const unicas = new Map(mesesDe(mm).flatMap((m) => obDelMes(emp, ej, m)).map((o) => [`${o.mod}|${o.per}|${o.yP}`, o]));
+    const obs = [...unicas.values()].map((o) => ({ o, st: estadoOb(o, hoy) }));
+    const sinNom = mesesDe(mm).filter((m) => !nominas(emp, ej, m)).length;
     const venc = obs.filter((x) => x.st === 'venc'), pend = obs.filter((x) => x.st !== 'ok');
     const lib = (n, t) => (!R ? ['nd', 'sin revisar'] : n ? ['ok', `${n} ${t}`] : ['aviso', 'sin datos']);
     const conc = (c) => (!R ? ['nd', 'sin revisar'] : c === null ? ['nd', 'sin datos para cotejar'] : c ? ['ok', 'cuadra'] : ['ko', 'descuadre']);
@@ -64,7 +83,7 @@ export function crearCierre({ db, S, esc, render, empOrden, obDelMes, estadoOb, 
       ['Conciliación SII–libro emitidas', ...conc(R?.cE)],
       ['Conciliación SII–libro recibidas', ...conc(R?.cR)],
       ['Mayor contable cargado', ...(!R ? ['nd', 'sin revisar'] : R.M ? ['ok', `${R.M} apuntes`] : ['aviso', 'sin apuntes'])],
-      ['Nóminas del mes', ...(nominas(emp, ej, mm) ? ['ok', 'cargadas'] : ['aviso', 'sin nóminas'])],
+      [esTri(mm) ? 'Nóminas del trimestre' : 'Nóminas del mes', ...(!sinNom ? ['ok', 'cargadas'] : ['aviso', esTri(mm) && sinNom < 3 ? `faltan ${sinNom} mes(es)` : 'sin nóminas'])],
       ['Modelos del periodo', ...(!obs.length ? ['nd', 'ninguno'] : venc.length ? ['ko', `${venc.length} vencido(s) sin presentar`] : pend.length ? ['aviso', `${pend.length} pendiente(s)`] : ['ok', `${obs.length} presentado(s)`])],
     ];
     const t = it.map((x) => x[1]);
@@ -85,18 +104,18 @@ export function crearCierre({ db, S, esc, render, empOrden, obDelMes, estadoOb, 
     const alertas = lista.map((e) => ({ e, c: comprobar(e, mm) })).filter((x) => x.c.venc.length).map((x) => `<li><b>${esc(x.e.nombre)}</b>: ${x.c.venc.map((v) => `${esc(v.o.mod)} ${esc(v.o.per)}`).join(', ')}</li>`).join('');
     const detalle = emp ? (() => {
       const c = comprobar(emp, mm), cargando = E.cargando.has(clave(emp.id));
-      return `<section class="dsec"><h3>${esc(emp.nombre)} · ${MES[+mm - 1]} ${ej} ${luz(c.global)}</h3>
+      return `<section class="dsec"><h3>${esc(emp.nombre)} · ${nomPeriodo(mm)} ${ej} ${luz(c.global)}</h3>
         ${cargando ? '<p class="dash-s">⏳ Leyendo los libros de esta empresa…</p>' : ''}
         <div class="wrap"><table class="tabla"><thead><tr><th>Comprobación</th><th></th><th>Detalle</th></tr></thead><tbody>
         ${c.it.map((x) => `<tr><td>${esc(x[0])}</td><td style="text-align:center">${ic[x[1]]}</td><td>${esc(x[2])}</td></tr>`).join('')}</tbody></table></div>
         ${c.obs.length ? `<div class="wrap"><table class="tabla"><thead><tr><th>Modelo</th><th>Periodo</th><th>Plazo hasta</th><th>Estado</th></tr></thead><tbody>${c.obs.map(({ o, st }) => `<tr><td>${esc(o.mod)}</td><td>${esc(o.per)}/${o.yP}</td><td>${new Date(o.fin).toISOString().slice(0, 10).split('-').reverse().join('/')}</td><td>${st === 'ok' ? '<span class="d-ok">✓ Presentado</span>' : st === 'venc' ? '<span class="d-ko">✖ Vencido sin presentar</span>' : st === 'pron' ? '<span style="color:#8a6d00">● Vence en 7 días</span>' : '<span class="d-nd">○ En plazo</span>'}</td></tr>`).join('')}</tbody></table></div>` : ''}</section>`;
     })() : '<p class="hint">Elige una empresa en el desplegable para ver su lista de cierre detallada.</p>';
-    return `<div class="inicio"><section class="dsec"><h3>Cierre del mes · <select data-cierre="mes">${MES.map((n, i) => `<option value="${MM12[i]}"${MM12[i] === mm ? ' selected' : ''}>${n}</option>`).join('')}</select> de ${ej}</h3>
+    return `<div class="inicio"><section class="dsec"><h3>Cierre del periodo · <select data-cierre="mes">${[...MM12, '1T', '2T', '3T', '4T'].map((v) => `<option value="${v}"${v === mm ? ' selected' : ''}>${nomPeriodo(v)}</option>`).join('')}</select> de ${ej}</h3>
       <p class="dash-s" style="font-size:.8rem">🟢 todo en orden · 🟡 falta algo por cargar o presentar · 🔴 descuadre o modelo vencido · ⚪ sin revisar</p>
       <p><button class="small" data-cierre-act="todas"${E.todas ? ' disabled' : ''}>🔍 Revisar los libros de todas las empresas</button> <button class="small" data-cierre-act="limpiar"${E.todas ? ' disabled' : ''}>↻ Olvidar lo revisado</button> ${E.prog ? `<span class="dash-s">⏳ ${esc(E.prog)}</span>` : ''}</p>
       ${E.error ? `<p class="d-ko" style="font-size:.85rem">✖ ${esc(E.error)}</p>` : ''}
       ${alertas ? `<div class="aviso-cierre"><b>🔴 Modelos vencidos sin presentar</b><ul style="margin:.2rem 0 0 1.1rem">${alertas}</ul></div>` : ''}
-      <div class="wrap"><table class="tabla"><thead><tr><th>Empresa</th><th></th><th title="Libro IVA emitidas">Emit.</th><th title="Libro IVA recibidas">Recib.</th><th title="SII emitidas">SII E</th><th title="SII recibidas">SII R</th><th title="Conciliación SII–libro emitidas">Conc. E</th><th title="Conciliación SII–libro recibidas">Conc. R</th><th title="Mayor contable">Mayor</th><th title="Nóminas del mes">Nóm.</th><th>Modelos</th></tr></thead><tbody>${filas}</tbody></table></div></section>
+      <div class="wrap"><table class="tabla"><thead><tr><th>Empresa</th><th></th><th title="Libro IVA emitidas">Emit.</th><th title="Libro IVA recibidas">Recib.</th><th title="SII emitidas">SII E</th><th title="SII recibidas">SII R</th><th title="Conciliación SII–libro emitidas">Conc. E</th><th title="Conciliación SII–libro recibidas">Conc. R</th><th title="Mayor contable">Mayor</th><th title="Nóminas">Nóm.</th><th>Modelos</th></tr></thead><tbody>${filas}</tbody></table></div></section>
       ${detalle}
       <p class="hint">Los modelos y las nóminas se comprueban al momento. Los libros (IVA, SII y mayor) se leen de la base de datos al pulsar «Revisar los libros de todas las empresas» (la empresa elegida se lee sola). Los modelos que dependen de datos del libro (115, 123, 349) solo se detectan de las demás empresas si se ha abierto antes su libro. Esta pestaña solo lee: no cambia ningún dato.</p></div>`;
   }
