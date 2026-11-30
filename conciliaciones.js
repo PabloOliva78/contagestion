@@ -90,9 +90,10 @@ export function crearConciliaciones(c) {
   // ================= Conciliación 303: lo presentado en el SII frente a la contabilidad (libros de IVA), periodo a periodo =================
   // emitidas: el libro trae las autorepercutidas (ISP, intracomunitarias…) que el SII de emitidas no tiene → se restan para cuadrar
   const AUTO_E = ['R.ISP.NR', 'R.ISP.RD', 'S.NC.ISP.A', 'R.UE.NR', 'R.UE.RD', 'R.UE.NR.SR', 'R.UE.RD.SR'];
+  const vigente = (s) => !/anulad/i.test(String(s.estado ?? '')); // las anuladas en el SII no cuentan
   function calcAudi303() {
     const ej = ejNum(), trim = esTrim(), nP = trim ? 4 : 12;
-    const LE = lib('fact-E') ?? [], LR = lib('fact-R') ?? [], SE = lib('sii-E') ?? [], SR = lib('sii-R') ?? [];
+    const LE = lib('fact-E') ?? [], LR = lib('fact-R') ?? [], SE = (lib('sii-E') ?? []).filter(vigente), SR = (lib('sii-R') ?? []).filter(vigente);
     const o0 = () => ({ b: 0, c: 0 }), suma = (L) => ({ b: r2(L.reduce((s, l) => s + (+l.base || 0), 0)), c: r2(L.reduce((s, l) => s + (+l.cuota || 0), 0)) });
     const filas = []; let hay = false;
     // recibidas: una línea S.NAC.NS con el mismo importe que otra línea con IVA de la misma factura es un reflejo en el libro y el SII la declara una vez

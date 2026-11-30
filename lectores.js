@@ -602,11 +602,13 @@ export const EXC_RECIBIDAS = ['I.PR.GN', 'I.PR.PRA', 'I.PR.SR', 'I.ALQ', 'I.INT'
 // Conciliación SII vs contabilidad completa (la de la otra aplicación): cruce por factura (+ NIF en recibidas), margen ±0,10 €,
 // descuadre por código de impuesto, facturas que se anulan entre sí y facturas declaradas en el SII de forma distinta a su código
 export const MARGEN_SII = 0.10 + 1e-9;
+// Un registro dado de baja en el SII («Anulada») no cuenta en ninguna suma ni conciliación
+export const siiVigente = (s) => !/anulad/i.test(String(s?.estado ?? ''));
 export function conciliarSiiCompleta(sentido, libro, sii, ej, periodo) {
   const r = rangoPeriodo(ej, periodo), emit = sentido === 'E';
   const clave = (fac, nif) => (emit ? normFac(fac) : `${normFac(fac)}|${normNif(nif)}`);
   // las retenciones (I.ALQ, R.I.ALQ, I.PR…) llevan la misma base que la factura y no son IVA: no se cuentan en emitidas (en recibidas ya están en EXC_RECIBIDAS)
-  const ls = sii.filter((s) => s.sentido === sentido && (emit ? s.fecha >= r.desde && s.fecha <= r.hasta : s.ej === ej && (!periodo || s.per === periodo)));
+  const ls = sii.filter((s) => siiVigente(s) && s.sentido === sentido && (emit ? s.fecha >= r.desde && s.fecha <= r.hasta : s.ej === ej && (!periodo || s.per === periodo)));
   const claveSii = new Set(ls.map((s) => clave(s.factura, s.nif)));   // las no sujetas (R.NAC.NS) solo cuentan si la factura está declarada en el SII
   const espejo = emit ? new Set() : espejosNS(libro.filter((l) => l.sentido === sentido));
   const lc = libro.filter((l) => l.sentido === sentido && !espejo.has(l) && (emit ? l.fecha >= r.desde && l.fecha <= r.hasta && !EXC_EMITIDAS.includes(l.codigo) && !/^(R\.)?I\./.test(l.codigo) && (l.codigo !== 'R.NAC.NS' || claveSii.has(clave(l.factura, l.nif)))
@@ -697,7 +699,7 @@ export function conciliarSII(sentido, libro, sii, ej, periodo, tol = 0.005) {
   const lc = libro.filter((l) => l.sentido === sentido && (emit
     ? l.fecha >= r.desde && l.fecha <= r.hasta && !EXC_EMITIDAS.includes(l.codigo)
     : l.fecha >= r.desde && l.fecha <= r.hasta && !EXC_RECIBIDAS.includes(l.codigo)));
-  const ls = sii.filter((s) => s.sentido === sentido && (emit
+  const ls = sii.filter((s) => siiVigente(s) && s.sentido === sentido && (emit
     ? s.fecha >= r.desde && s.fecha <= r.hasta
     : s.ej === ej && (!periodo || s.per === periodo)));
   const agrupa = (lista) => {

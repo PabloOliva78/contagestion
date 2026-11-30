@@ -101,3 +101,13 @@ test('dos líneas con el mismo «Nº mov.»: entra la que falta', async () => {
   assert.deepStrictEqual(ver([ret, ns]), []);
   assert.deepStrictEqual(ver([ret, { ...ns, base: 99 }]), [], 'la corregida a mano no vuelve a entrar');
 });
+
+test('las facturas anuladas en el SII no cuentan en la conciliación', async () => {
+  const { conciliarSiiCompleta, conciliarSII } = await lectores();
+  const libro = [{ sentido: 'R', factura: 'A1', nif: 'B1', fecha: '2026-01-05', base: 100, cuota: 21, codigo: 'S.NC.NR' }];
+  const s = (base, estado) => ({ sentido: 'R', factura: 'A1', nif: 'B1', fecha: '2026-01-05', ej: 2026, per: '1T', base, cuota: base * 0.21, estado });
+  const sii = [s(100, 'Correcta'), s(-100, 'Anulada')];
+  const c = conciliarSiiCompleta('R', libro, sii, 2026, '1T');
+  assert.deepStrictEqual([c.cuadra, c.ts.base, c.ts.cuota], [true, 100, 21]);
+  assert.strictEqual(conciliarSII('R', libro, sii, 2026, '1T').cuadra, true);
+});

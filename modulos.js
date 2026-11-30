@@ -2,7 +2,7 @@
 // Tres tipos de pestaña: lista de registros (tabla `registros`), ficha (`empresas.datos`)
 // y documental (huecos con fecha, referencia y archivo en Storage, bucket `documentos`).
 import { clasificar, nifDe, lineasPagina, leerCenso, leerActividades, leerObligaciones, leerSituacion,
-  leerRepresentantes, leerParticipes, leerLocal, leerXlsx, leerSYS, resumenSYS, leerSituacionCompleta, leerLibroIVA, leerLibroBC, completarNumeroMov, leerMayor, leerMayorPdf, prefijoAsiento, fundaeFilas, leerSII, conciliarSII, conciliarSiiCompleta, normFac, normNif, rangoPeriodo, MARGEN_SII, calcular303, calcularRet, calcular349, calcular349Ops, casillasPDF, cabeceraPresentado, valoresPresentado } from './lectores.js?v=625';
+  leerRepresentantes, leerParticipes, leerLocal, leerXlsx, leerSYS, resumenSYS, leerSituacionCompleta, leerLibroIVA, leerLibroBC, completarNumeroMov, leerMayor, leerMayorPdf, prefijoAsiento, fundaeFilas, leerSII, conciliarSII, conciliarSiiCompleta, normFac, normNif, rangoPeriodo, MARGEN_SII, calcular303, siiVigente, calcularRet, calcular349, calcular349Ops, casillasPDF, cabeceraPresentado, valoresPresentado } from './lectores.js?v=626';
 
 import { CAB_SII } from './siicab.js?v=1';
 import { crearRegistral } from './registral.js?v=15';
@@ -21,7 +21,7 @@ import { crearRevFactura } from './revfactura.js?v=13';
 import { crearFase3 } from './fase3.js?v=2';
 import { crearDetector } from './detectores.js?v=7';
 import { crearVies } from './vies.js?v=2';
-import { crearControlesIva } from './controlesiva.js?v=618';
+import { crearControlesIva } from './controlesiva.js?v=626';
 import { crearProveedores } from './proveedores.js?v=12';
 import { crearClientes } from './clientes.js?v=11';
 import { crearTransProv } from './transprov.js?v=12';
@@ -33,7 +33,7 @@ import { crearQuitarExcel } from './quitar-excel.js?v=622';
 import { crearVencimientos } from './vencimientos.js?v=612';
 import { abrirD365, precalentarD365, listarLibrosD365, bajarLibroD365 } from './d365.js?v=8';
 import { leer200 } from './pdf200.js?v=1';
-import { crearConciliaciones } from './conciliaciones.js?v=618';
+import { crearConciliaciones } from './conciliaciones.js?v=626';
 import { crearEstados } from './estados.js?v=4';
 import { crearLeyIva } from './leyiva.js?v=609';
 import { crearReglFac } from './reglfac.js?v=609';
@@ -1743,7 +1743,8 @@ export function crearModulos(c) {
       return true;
     };
     const cumple = todos.filter(ok), lista = (siiTodos[s] ? todos : cumple).slice(0, siiN[s]);
-    const sumB = rr(cumple.reduce((t, x) => t + x.base, 0)), sumC = rr(cumple.reduce((t, x) => t + x.cuota, 0));
+    const vivas = cumple.filter(siiVigente), nAnul = cumple.length - vivas.length; // las anuladas se ven en la lista pero no suman
+    const sumB = rr(vivas.reduce((t, x) => t + x.base, 0)), sumC = rr(vivas.reduce((t, x) => t + x.cuota, 0));
     // solo las columnas de la descarga que tienen algún dato en lo que se ve
     const cols = cab.map((_, i) => i); // todas las columnas de la descarga, con o sin datos
     const conRaw = todos.filter((x) => raw.has(siiKey(x))).length, aviso = conRaw < todos.length ? `<div class="aviso"><p>⚠ Solo ${conRaw} de ${todos.length} facturas de este periodo traen todas las columnas de la descarga: suelta de nuevo el CSV de ese periodo para completarlas (no se duplican).</p></div>` : '';
@@ -1786,7 +1787,7 @@ export function crearModulos(c) {
         ${fil('desde', 'Fecha expedición desde', 'dd/mm/aaaa')}${fil('hasta', 'hasta', 'dd/mm/aaaa')}${fil('clave', 'Clave régimen')}${fil('estado', 'Estado', 'Correcta…')}${fil('csv', 'CSV')}${fil('base', 'Base declarada', 'ej. 1.250,00')}${fil('cuota', emit ? 'Cuota repercutida' : 'Cuota soportada', 'ej. 262,50')}${fil('imin', 'Importe total desde')}${fil('imax', 'hasta')}
         <label><input type="checkbox" data-siitodos="${s}"${siiTodos[s] ? ' checked' : ''}> Ver también los que no cumplen</label></div></section></div>
       <section class="prs-card sii-cuerpo"><div class="wrap siiwrap"><table class="tabla sii-t"><thead><tr>${colsV.map((k) => `<th class="${colNum[k] ? 'num' : ''}">${esc(cab[k] ?? '')}</th>`).join('')}<th>Nº factura (corregir)</th><th>NIF (corregir)</th><th>Nombre (corregir)</th><th>TOTAL BASE DECLARADA (SII)</th><th>Base (${emit ? 'Emitidas' : 'Recibidas'})</th><th>TOTAL CUOTA ${emit ? 'REPERCUTIDA' : 'SOPORTADA'} (SII)</th><th>Cuota (${emit ? 'Emitidas' : 'Recibidas'})</th><th>CUMPLE TODOS LOS FILTROS</th><th></th></tr></thead>
-        <tbody>${filas}<tr class="ttot"><td colspan="${colsV.length + 3}"><b>TOTAL (registros que cumplen)</b></td><td class="num">${fnum(sumB)}</td><td class="num">${fnum(rr(cumple.reduce((t, x) => t + (lib(x)?.base ?? 0), 0)))}</td><td class="num">${fnum(sumC)}</td><td class="num">${fnum(rr(cumple.reduce((t, x) => t + (lib(x)?.cuota ?? 0), 0)))}</td><td></td><td></td></tr></tbody></table></div>
+        <tbody>${filas}<tr class="ttot"><td colspan="${colsV.length + 3}"><b>TOTAL (registros que cumplen)</b>${nAnul ? ` · sin ${nAnul} anulada(s)` : ''}</td><td class="num">${fnum(sumB)}</td><td class="num">${fnum(rr(vivas.reduce((t, x) => t + (lib(x)?.base ?? 0), 0)))}</td><td class="num">${fnum(sumC)}</td><td class="num">${fnum(rr(vivas.reduce((t, x) => t + (lib(x)?.cuota ?? 0), 0)))}</td><td></td><td></td></tr></tbody></table></div>
       ${quitados}
       ${(siiTodos[s] ? todos : cumple).length > lista.length ? `<button class="small" data-act="m-siimas" data-s="${s}" style="margin:.6em 1em">Ver más (${lista.length} de ${(siiTodos[s] ? todos : cumple).length})</button>` : ''}</section></div>${plazoSii(s, todos, raw, cab)}`;
   }
@@ -5783,7 +5784,7 @@ export function crearModulos(c) {
       if (!d) return { t: '…' };
       if (!d.length) return { t: 'Sin descarga' };
       const r = rg(), ej = Number(S.ejercicio);
-      return { t: `Cuota ${fnum(suma(d.filter((x) => (s === 'E' ? x.fecha >= r.desde && x.fecha <= r.hasta : x.ej === ej && (!S.periodo || x.per === S.periodo))), 'cuota'))}` };
+      return { t: `Cuota ${fnum(suma(d.filter((x) => siiVigente(x) && (s === 'E' ? x.fecha >= r.desde && x.fecha <= r.hasta : x.ej === ej && (!S.periodo || x.per === S.periodo))), 'cuota'))}` };
     };
     badges[s === 'E' ? 'fe' : 'fr'] = () => {
       if (!S.sel) return { t: 'Por empresa' };
