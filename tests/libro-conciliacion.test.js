@@ -111,3 +111,12 @@ test('las facturas anuladas en el SII no cuentan en la conciliación', async () 
   assert.deepStrictEqual([c.cuadra, c.ts.base, c.ts.cuota], [true, 100, 21]);
   assert.strictEqual(conciliarSII('R', libro, sii, 2026, '1T').cuadra, true);
 });
+
+test('SII: empareja el mismo número escrito con puntos o ceros delante, solo si coinciden NIF e importes', async () => {
+  const { conciliarSiiCompleta } = await lectores();
+  const l = (factura, nif, base) => ({ sentido: 'R', factura, nif, fecha: '2026-07-05', base, cuota: base / 10, codigo: 'S.NC.RD' });
+  const s = (factura, nif, base) => ({ sentido: 'R', factura, nif, fecha: '2026-07-05', ej: 2026, per: '3T', base, cuota: base / 10, estado: 'Correcta' });
+  const c = conciliarSiiCompleta('R', [l('2600385', 'B1', 100), l('30014047', 'B2', 200), l('55', 'B3', 10), l('77', 'B4', 10)],
+    [s('2.600.385', 'B1', 100), s('0030014047', 'B2', 200), s('0.55', 'B9', 10), s('7.7', 'B4', 11)], 2026, '3T');
+  assert.deepStrictEqual([c.A.map((x) => x.fac), c.B.map((x) => x.fac), c.C.length], [['55', '77'], ['0.55', '7.7'], 0]);
+});

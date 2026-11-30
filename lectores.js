@@ -643,6 +643,16 @@ export function conciliarSiiCompleta(sentido, libro, sii, ej, periodo) {
     if (dentro.every(excluidaL)) return `Está en el libro pero con código ${cods}, que no cuenta en esta conciliación: si debe ir al SII, corrige el código en el libro`;
     return `Está en el libro (${cods}) y no se empareja: revisa el nº de factura${emit ? '' : ' y el NIF'}`;
   };
+  // la misma factura con el número escrito de otra forma («2.600.385» = «2600385», «0030014047» = «30014047»):
+  // solo entre las que no se han emparejado y si coinciden NIF, base y cuota
+  const suelto = (f) => String(f || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^0+(?=.)/, '');
+  const igualQue = (a, b) => suelto(a.fac) === suelto(b.fac) && normNif(a.nif) === normNif(b.nif) && Math.abs(r2n(a.base - b.base)) <= MARGEN_SII && Math.abs(r2n(a.cuota - b.cuota)) <= MARGEN_SII;
+  const sinCont = [...sm.keys()].filter((k) => !cont.has(k));
+  for (const [k, v] of [...cont.entries()].filter(([k]) => !sm.has(k))) {
+    const i = sinCont.findIndex((q) => suelto(v.fac) && igualQue(v, sm.get(q)));
+    if (i < 0) continue;
+    cont.delete(k); cont.set(sinCont.splice(i, 1)[0], v);
+  }
   const A = [...cont.entries()].filter(([k]) => !sm.has(k)).map(([, v]) => v);
   const B = [...sm.entries()].filter(([k]) => !cont.has(k)).map(([k, v]) => ({ ...v, motivo: motivoSii(k) }));
   const C = [...cont.entries()].filter(([k, v]) => sm.has(k) && (Math.abs(v.base - sm.get(k).base) > MARGEN_SII || Math.abs(v.cuota - sm.get(k).cuota) > MARGEN_SII))
