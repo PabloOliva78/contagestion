@@ -49,7 +49,9 @@ function analizarIva(hojas, actual, leerLibroIVA, leerLibroBC, completarNumeroMo
   const conMov = new Set(hay.map((l) => l.asiento).filter((a) => delExcel.has(a)));
   const originales = new Set(hay.map((l) => l.orig).filter(Boolean));
   const clave = (l) => [texto(l.factura).toUpperCase(), nifN(l.nif), dos(l.base), dos(l.cuota), texto(l.codigo)].join('|');
-  const faltan = queFalta(lineas.filter((l) => !conMov.has(l.asiento)), hay.filter((l) => !conMov.has(l.asiento)), clave).filter((l) => !originales.has([l.factura, l.nif, l.ff, l.base, l.cuota, l.codigo, l.asiento].join('|')));
+  // un mismo «Nº mov.» puede traer varias líneas con distinto código (factura y retención): se mira cada código por separado
+  const porMov = (l) => `${l.asiento}|${texto(l.codigo)}`, de = (L, si) => L.filter((l) => conMov.has(l.asiento) === si);
+  const faltan = [...queFalta(de(lineas, false), de(hay, false), clave), ...queFalta(de(lineas, true), de(hay, true), porMov)].filter((l) => !originales.has([l.factura, l.nif, l.ff, l.base, l.cuota, l.codigo, l.asiento].join('|')));
   return { leidas: lineas.length, lineas, completar: completar.size, E: faltan.filter((l) => l.sentido === 'E'), R: faltan.filter((l) => l.sentido === 'R') };
 }
 

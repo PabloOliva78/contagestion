@@ -80,3 +80,24 @@ test('Business Central: el asiento es el «Nº mov.» y se completa en lo ya car
   assert.deepStrictEqual(ver([vieja]).E.map((l) => l.asiento), ['6684'], 'la que faltaba entra con su número');
   assert.deepStrictEqual(ver([{ ...leidas[1] }]).E.map((l) => l.asiento), ['6683']);
 });
+
+test('el 303 cuenta los servicios de Business Central («.SR») en la casilla de su código', async () => {
+  const { calcular303 } = await lectores();
+  const l = (codigo, base, cuota) => ({ codigo, base, cuota, fecha: '2025-02-01', factura: codigo, nif: 'B1' });
+  const c = calcular303([l('R.NC.NR', 100, 21), l('R.NC.NR.SR', 50, 10.5), l('R.NC.SR', 10, 0.4)], [l('S.NC.NR.SR', 200, 42), l('I.PR.GN', 100, -15)], 2025, '1T');
+  assert.deepStrictEqual([c.G.rg21.cuota, c.G.rg4.cuota, c.G.ded.cuota, c.devengado, c.deducir], [31.5, 0.4, 42, 31.9, 42]);
+  assert.deepStrictEqual(c.detalle.map((d) => d.codigo), ['R.NC.NR', 'R.NC.NR.SR', 'R.NC.SR', 'S.NC.NR.SR']);
+});
+
+test('dos líneas con el mismo «Nº mov.»: entra la que falta', async () => {
+  const { analizar } = await cargar();
+  const { leerLibroBC, completarNumeroMov } = await lectores();
+  const filas = [['Nº mov.', 'Grupo contable IVA negocio', 'Grupo contable IVA prod.', 'Fecha de IVA', 'Nº documento', 'Tipo', 'Base Imponible', '% IVA', 'Cuota Impuesto', 'CIF/NIF', 'Factura', 'Conversion D365'],
+    [8250, 'NAC', 'IRPF.PROF', 45819, 'D1', 'Compra', 750, 19, -112.5, 'B1', '779', 'I.PR.GN'],
+    [8250, 'NAC', 'NO SUJETO', 45819, 'D1', 'Compra', -112.5, 0, 0, 'B1', '779', 'S.NAC.NS']];
+  const [ret, ns] = leerLibroBC(filas), h = new Map([['MovimientosIVA', filas]]), base = { movs: [], manuales: [], nominas: {}, factE: [] };
+  const ver = (factR) => analizar(h, { ...base, factR }, () => null, leerLibroBC, completarNumeroMov).iva.R.map((x) => x.codigo);
+  assert.deepStrictEqual(ver([ret]), ['S.NAC.NS']);
+  assert.deepStrictEqual(ver([ret, ns]), []);
+  assert.deepStrictEqual(ver([ret, { ...ns, base: 99 }]), [], 'la corregida a mano no vuelve a entrar');
+});

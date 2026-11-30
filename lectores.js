@@ -735,6 +735,10 @@ export const G303 = {
   exVentas: ['E', ['R.NC.EX']], exCompras: ['R', ['S.NC.EX']], exImp: ['R', ['S.EX.NR', 'S.EX.RD', 'S.EX.SR']], comprasNS: ['R', ['S.NAC.NS']],
 };
 
+// Business Central marca los servicios con «.SR» al final (R.NC.NR.SR, S.NC.NR.SR…): van a la misma casilla que su código sin «.SR»
+const EN303 = new Set(Object.values(G303).flatMap(([, cods]) => cods));
+export const codigo303 = (c) => { const k = String(c ?? ''); return !EN303.has(k) && k.endsWith('.SR') && EN303.has(k.slice(0, -3)) ? k.slice(0, -3) : k; };
+
 // man = ajustes manuales (celdas amarillas): b14/c14, b25/c25, b35/c35, b39/c39, b41/c41, c42, c43, c44, pct65, c110, c70
 export function calcular303Viejo(libroE, libroR, ej, periodo, man = {}) {
   const r = rangoPeriodo(ej, periodo);
@@ -742,9 +746,9 @@ export function calcular303Viejo(libroE, libroR, ej, periodo, man = {}) {
   const G = {};
   const detalle = [];
   for (const [g, [lib, cods]] of Object.entries(G303)) {
-    const lineas = (lib === 'E' ? libroE : libroR).filter((l) => l.fecha >= r.desde && l.fecha <= r.hasta && cods.includes(l.codigo));
+    const lineas = (lib === 'E' ? libroE : libroR).filter((l) => l.fecha >= r.desde && l.fecha <= r.hasta && cods.includes(codigo303(l.codigo)));
     G[g] = { base: lineas.reduce((a, l) => a + l.base, 0), cuota: lineas.reduce((a, l) => a + l.cuota, 0) }; // sin redondear, como Excel
-    for (const c of cods) {
+    for (const c of [...new Set(lineas.map((l) => l.codigo))].sort((a, b) => cods.indexOf(codigo303(a)) - cods.indexOf(codigo303(b)))) {
       const x = lineas.filter((l) => l.codigo === c);
       if (x.length) detalle.push({ grupo: g, codigo: c, libro: lib, base: r2n(x.reduce((a, l) => a + l.base, 0)), cuota: r2n(x.reduce((a, l) => a + l.cuota, 0)), n: x.length });
     }
@@ -777,12 +781,12 @@ export function calcular303(libroE0, libroR, ej, periodo, man = {}, opc = {}) {
   const G = {};
   const detalle = [];
   for (const [g, [lib, cods]] of Object.entries(G303)) {
-    const todas = (lib === 'E' ? libroE : libroR).filter((l) => l.fecha >= r.desde && l.fecha <= r.hasta && cods.includes(l.codigo));
+    const todas = (lib === 'E' ? libroE : libroR).filter((l) => l.fecha >= r.desde && l.fecha <= r.hasta && cods.includes(codigo303(l.codigo)));
     const neg = rectif && DEST[g] ? todas.filter((l) => l.base < 0) : [];
     const pos = neg.length ? todas.filter((l) => l.base >= 0) : todas;
     G[g] = { base: sum(pos, 'base'), cuota: sum(pos, 'cuota') };
     if (neg.length) { mod[DEST[g]].b += sum(neg, 'base'); mod[DEST[g]].c += sum(neg, 'cuota'); }
-    for (const c of cods) {
+    for (const c of [...new Set(todas.map((l) => l.codigo))].sort((a, b) => cods.indexOf(codigo303(a)) - cods.indexOf(codigo303(b)))) {
       const x = todas.filter((l) => l.codigo === c);
       if (x.length) detalle.push({ grupo: g, codigo: c, libro: lib, base: r2n(sum(x, 'base')), cuota: r2n(sum(x, 'cuota')), n: x.length });
     }
