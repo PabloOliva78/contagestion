@@ -104,7 +104,7 @@ export function crearEspejo({ db, S, esc, render, empOrden }) {
     const X = window.XLSX; if (!X) return;
     const { out } = resultado(), wb = X.utils.book_new();
     X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([['Emite', 'Recibe', 'Factura', 'Fecha emisión', 'Base emitida', 'Cuota emitida', 'Retención emitida', 'Fecha registro', 'Base recibida', 'Cuota recibida', 'Retención recibida', 'Resultado'],
-      ...out.map((x) => [x.A.nombre, x.B.nombre, (x.a ?? x.b).num, x.a?.fecha ?? '', x.a?.base ?? '', x.a?.cuota ?? '', x.a?.ret ?? '', x.b?.fecha ?? '', x.b?.base ?? '', x.b?.cuota ?? '', x.b?.ret ?? '', x.txt])]), 'Espejo');
+      ...out.map((x) => [x.A.nombre, x.B.nombre, (x.a ?? x.b).num, x.a ? fdia(x.a.fecha) : '', x.a?.base ?? '', x.a?.cuota ?? '', x.a?.ret ?? '', x.b ? fdia(x.b.fecha) : '', x.b?.base ?? '', x.b?.cuota ?? '', x.b?.ret ?? '', x.txt])]), 'Espejo');
     X.writeFile(wb, `Espejo del grupo ${S.ejercicio}${E.mes ? ` ${E.mes}` : ''}.xlsx`);
   }
   document.addEventListener('change', (ev) => { const k = ev.target.dataset?.espejo; if (k === 'mes' || k === 'ver') { E[k] = ev.target.value; render(); } });
