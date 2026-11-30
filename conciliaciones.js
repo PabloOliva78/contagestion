@@ -149,7 +149,7 @@ export function crearConciliaciones(c) {
   const CONC_DEF = { c4650: 'PAGO NOMINAS', c4700: 'MODELO 303 IVA A COMPENSAR', c4709: 'MODELO 200 IMPUESTO SOBRE SOCIEDADES A DEVOLVER', c4730: 'MODELO 202 PAGO A CUENTA IMPUESTO SOBRE SOCIEDADES',
     c4750: 'MODELO 303 IVA A INGRESAR', c47511: 'MODELO 111 RETENCIONES RDTOS DEL TRABAJO Y ACTIV. ECONOMICAS', c47512: 'MODELO 115 RETENCIONES ALQUILERES', c47513: 'MODELO 115 RETENCIONES DEL CAPITAL INMOBILIARIO',
     c47514: 'MODELO 123 RETENCIONES DEL CAPITAL MOBILIARIO', c4752: 'MODELO 200 IMPUESTO SOBRE SOCIEDADES A INGRESAR', c4760: 'SEGURIDAD SOCIAL MES EN CURSO' };
-  const concSinImp = (k) => /^(c4650|c47300[1-4]|c4745|c475010|c6310|c6400|c6420)$/.test(k);
+  const concSinImp = (k) => /^(c4650|c47300[0-4]|c4745|c475010|c6310|c6400|c6420)$/.test(k);
   function rangoConc(per) {
     const ej = ejNum(), p = per ?? S.periodo ?? '';
     let m0 = 1, m1 = 12, txt = 'Todo el ejercicio';
@@ -230,8 +230,11 @@ export function crearConciliaciones(c) {
 
   // ================= Resúmenes anuales de retenciones (profesionales, alquileres, intereses y dividendos, soportadas) =================
   const RRES = { rprof: { tit: 'Retenciones profesionales', ts: 'Por profesional · ejercicio' }, ralq: { tit: 'Retenciones alquileres', ts: 'Por inmueble · ejercicio' },
-    rint: { tit: 'Retenciones intereses y dividendos', ts: 'Por perceptor · ejercicio' }, rsop: { tit: 'Retenciones soportadas', ts: 'Cuentas 4730.01 a 4730.05' } };
+    rint: { tit: 'Retenciones intereses y dividendos', ts: 'Por perceptor · ejercicio' }, rsop: { tit: 'Retenciones soportadas', ts: 'Cuentas 4730' } };
   const RSOP = [['4730.01', 'Retenciones bancarias'], ['4730.02', 'Retenciones Intereses Ptmo. Emp. Grupo'], ['4730.03', 'Retenciones Intereses Ptmo. Emp. Externas'], ['4730.04', 'Retenciones Alquileres'], ['4730.05', 'Pagos fraccionados']];
+  const RSOP_FER = [['4730.00', 'Retenciones soportadas'], ['4730.01', 'Pagos fraccionados']]; // Fertinova
+  const cuentasRsop = () => (ctasEmpresa(empresa())?.c473000 ? RSOP_FER : RSOP);
+  const rangoRsop = () => { const L = cuentasRsop(); return `${L[0][0]} a ${L[L.length - 1][0]}`; };
   const INMUEBLES_180 = { T: { nom: 'Torre Cautiva - Sede', ref: '7723401VG4172D0001IR' }, A: { nom: 'Nueva Nave Sevilla', ref: '4817003TG3341N0001JF' }, L: { nom: 'Local Nueva Sede', ref: '7723401VG4172D0120QB' },
     PROF: { nom: 'Nave Profitegra', ref: '3540127VG3034S0000PP' }, SEV: { nom: 'Nave Sevilla', ref: '4610014TG3341S0001QX' } };
   const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -260,7 +263,7 @@ export function crearConciliaciones(c) {
   const rresTot = (txt, nc, b, r) => `<tr class="sub"><td colspan="${nc}"><b>${txt}</b></td>${b === null ? '' : `<td class="n"><b>${money(b)}</b></td>`}<td></td><td class="n"><b>${money(r)}</b></td></tr>`;
   function rsopCalc(M) {
     const ej = ejNum(), may = M.map((l) => ({ ...l, ms: Date.parse(l.fecha) })).filter((l) => l.ms && new Date(l.ms).getUTCFullYear() === ej && !/^I[-\s]|^OD-/i.test(String(l.asiento || '')));
-    return RSOP.map(([cta, t]) => { const L = may.filter((l) => casaCta(cta, l.digitos)); return { c: cta, t, n: L.length, v: r2(L.reduce((a, l) => a + (+l.debe || 0), 0)), h: r2(L.reduce((a, l) => a + (+l.haber || 0), 0)) }; });
+    return cuentasRsop().map(([cta, t]) => { const L = may.filter((l) => casaCta(cta, l.digitos)); return { c: cta, t, n: L.length, v: r2(L.reduce((a, l) => a + (+l.debe || 0), 0)), h: r2(L.reduce((a, l) => a + (+l.haber || 0), 0)) }; });
   }
   function rresChip(k) {
     try {
@@ -274,7 +277,7 @@ export function crearConciliaciones(c) {
     const ej = S.ejercicio, T = RRES[k], sec = (h, body, ley) => `<section class="block"><h3 class="bt">${h}</h3>${ley ? `<p class="leyenda">${ley}</p>` : ''}${body}</section>`;
     if (k === 'rsop') {
       const M = lib('may-mov'); if (!M) return cargandoTxt;
-      if (!M.length) return sec(`${T.tit} · ejercicio ${ej}`, '<p class="leyenda">Carga el extracto contable (mayor) para ver los cargos de las cuentas 4730.01 a 4730.05.</p>');
+      if (!M.length) return sec(`${T.tit} · ejercicio ${ej}`, `<p class="leyenda">Carga el extracto contable (mayor) para ver los cargos de las cuentas ${rangoRsop()}.</p>`);
       const R = rsopCalc(M), tot = r2(R.reduce((a, x) => a + x.v, 0));
       return sec(`${T.tit} · ejercicio ${ej}`, rresTabla([['Cuenta'], ['Concepto'], ['Importe ejercicio €', 1]],
         R.map((x) => `<tr><td>${x.c}</td><td>${esc(x.t)}</td><td class="n">${money(x.v)}</td></tr>`),
@@ -497,7 +500,7 @@ export function crearConciliaciones(c) {
           const d = r2(v - cc); if (Math.abs(d) > MARGEN) add({ tipo: 'per', txt: `592 · ${p}`, per: `${p} ${ej}`, dec: v, con: cc, d, ejD: d, antD: 0, causa: 'Kilos de plástico no reciclado distintos a los declarados o deducciones/compensaciones no recogidas' });
         });
       }
-      if (m === '202') { [['1P', 4], ['2P', 10], ['3P', 12]].filter(([, mm]) => R.m1 >= mm).forEach(([p]) => { const v = pv(ej, '202', p, 'res'); if (v === null) add({ tipo: 'per', txt: `Pago fraccionado ${p}`, per: `${p} ${ej}`, dec: null, con: null, d: 0, ejD: 0, antD: 0, causa: 'No está en Impuestos Presentados: la cuenta 4730.05 no se puede cuadrar con ese pago' }); }); }
+      if (m === '202') { [['1P', 4], ['2P', 10], ['3P', 12]].filter(([, mm]) => R.m1 >= mm).forEach(([p]) => { const v = pv(ej, '202', p, 'res'); if (v === null) add({ tipo: 'per', txt: `Pago fraccionado ${p}`, per: `${p} ${ej}`, dec: null, con: null, d: 0, ejD: 0, antD: 0, causa: 'No está en Impuestos Presentados: la cuenta del 202 no se puede cuadrar con ese pago' }); }); }
       if (m === '200') { const v = pv(ej - 1, '200', 'A', 'res'); if (v === null) add({ tipo: 'per', txt: `Modelo 200 del ejercicio ${ej - 1}`, per: String(ej - 1), dec: null, con: null, d: 0, ejD: 0, antD: 0, causa: `No está en Impuestos Presentados: las cuentas 4709/4752 de ${ej} se cuadran con el 200 de ${ej - 1}` }); }
       /* resumen anual por concepto: se suman los periodos y el desglose dice en qué periodos está la diferencia */
       const G = new Map();

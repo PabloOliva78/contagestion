@@ -33,7 +33,7 @@ import { crearQuitarExcel } from './quitar-excel.js?v=622';
 import { crearVencimientos } from './vencimientos.js?v=612';
 import { abrirD365, precalentarD365, listarLibrosD365, bajarLibroD365 } from './d365.js?v=8';
 import { leer200 } from './pdf200.js?v=1';
-import { crearConciliaciones } from './conciliaciones.js?v=626';
+import { crearConciliaciones } from './conciliaciones.js?v=628';
 import { crearEstados } from './estados.js?v=4';
 import { crearLeyIva } from './leyiva.js?v=609';
 import { crearReglFac } from './reglfac.js?v=609';
@@ -2919,6 +2919,12 @@ export function crearModulos(c) {
   };
   CTAS_FERTINOVA.c47513 = { ...CTAS_BASE.c47512, cta: '4751.03', desc: 'H.P. Acreedora por Retenciones Capital Mobiliario Mod. 115', tit: 'RESUMEN MENSUAL H.P. ACREEDORA POR RETENCIONES - MODELO 115' };
   CTAS_FERTINOVA.c47514 = { ...CTAS_BASE.c47514, desc: 'H.P. Acreedora por Retenciones Capital Mobiliario Mod. 123' };
+  // Fertinova (Business Central): las retenciones soportadas van en la 4730.00 y los pagos fraccionados (202) en la 4730.01, como en su Excel
+  CTAS_FERTINOVA.c473000 = { cta: '4730.00', desc: 'H.P. Retenciones y Pagos a Cuenta', tit: 'RESUMEN POR PERIODO DE PAGO FRACCIONADO (1P / 2P / 3P) - RETENCIONES', per: 'p202',
+    tipo: (a, d) => (P2(a, 'RT') ? 'RT' : P2(a, 'I') ? 'I' : d ? 'OD' : 'OH'), codes: ['RT', 'OD', 'OH', 'I'],
+    cols: [['c', 'RT', 'RT - Retenciones'], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'I', 'I - Impto. Devengado'],
+      ['f', 'SP', 'Saldo del periodo (RT + OD − OH − I)', (v) => v.RT + v.OD - v.OH - v.I], ['a', 'SC', 'Saldo Cuenta', 'SP']] };
+  CTAS_FERTINOVA.c4730 = { ...CTAS_BASE.c4730, cta: '4730.01', desc: 'H.P. Pagos fraccionados IS (Mod. 202)' };
   const retCta = (n, cod, desc, lbl) => ({ cta: `4730.0${n}`, desc, tit: `RESUMEN POR PERIODO DE ${lbl.toUpperCase()}`, per: 'mes',
     tipo: (a, d) => (P2(a, cod) ? cod : P2(a, 'I') ? 'I' : d ? 'OD' : 'OH'), codes: [cod, 'OD', 'OH', 'I'],
     cols: [['c', cod, `${cod} - ${lbl}`], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'I', 'I - Impto. Devengado'],
@@ -2935,12 +2941,13 @@ export function crearModulos(c) {
     cols: [['c', 'S', '{S} - Liquidaciones IVA'], ['c', 'DUA', 'DUA - IVA diferido de los DUA'], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'],
       ['f', 'SP', 'Saldo del periodo ({S} + OD − OH − DUA)', (v) => v.S + v.OD - v.OH - v.DUA], ['a', 'SC', 'Saldo Cuenta', 'SP']] } };
   const RX_DIF = /herogra\s+fertiliz|herogra\s+especiales|hispalense/i;
-  const TODAS_CTAS = { ...CTAS_BASE, c47513: CTAS_FERTINOVA.c47513, ...CTAS_HER_RET, ...CTAS_LYS, ...CTAS_DIF };
+  const TODAS_CTAS = { ...CTAS_BASE, c47513: CTAS_FERTINOVA.c47513, c473000: CTAS_FERTINOVA.c473000, ...CTAS_HER_RET, ...CTAS_LYS, ...CTAS_DIF };
   // cuentas que tiene cada empresa, en orden
   function ctasEmpresa(e) {
     const cif = e?.cif ?? '', fer = cif === 'B18546614';
     const orden = Object.keys(CTAS_BASE);
     if (fer) orden.splice(orden.indexOf('c47514'), 0, 'c47513');
+    if (fer) orden.splice(orden.indexOf('c4730'), 0, 'c473000');
     if (cif === 'A18341404') orden.splice(orden.indexOf('c4730'), 0, ...Object.keys(CTAS_HER_RET));
     if (cif === 'B18361329' || cif === 'B91428995') orden.splice(orden.indexOf('c4730'), 0, 'c473001', 'c473002');
     if (cif === 'B18765289') orden.splice(orden.indexOf('c4730') + 1, 0, 'c4745');
@@ -2948,7 +2955,11 @@ export function crearModulos(c) {
     return Object.fromEntries(orden.map((k) => [k, CTAS_DIF[k] || CTAS_LYS[k] || CTAS_HER_RET[k] || (fer && CTAS_FERTINOVA[k]) || CTAS_BASE[k]]));
   }
   const ctaDe = (k) => ctasEmpresa(empresa())[k] ?? TODAS_CTAS[k];
-  Object.keys(TODAS_CTAS).forEach((k) => { tabs[k] = [`Cuenta ${TODAS_CTAS[k].cta}`, TODAS_CTAS[k].desc, () => vistaCuenta(k), false, () => !!ctasEmpresa(empresa())[k]]; });
+  // el número y el nombre de la pestaña son los de la empresa elegida (la misma pestaña puede ser otra subcuenta en otra empresa)
+  Object.keys(TODAS_CTAS).forEach((k) => {
+    tabs[k] = ['', '', () => vistaCuenta(k), false, () => !!ctasEmpresa(empresa())[k]];
+    Object.defineProperties(tabs[k], { 0: { get: () => `Cuenta ${ctaDe(k).cta}`, enumerable: true }, 1: { get: () => ctaDe(k).desc, enumerable: true } });
+  });
 
   // configuración por empresa: cuenta elegida, tipo de cada asiento, comprobados, saldo del balance, importes a mano y ámbito
   const ctaCfgReg = () => S.registros.find((r) => r.tipo === 'ctacfg' && r.empresa_id === S.sel);
