@@ -6,13 +6,13 @@ import { clasificar, nifDe, lineasPagina, leerCenso, leerActividades, leerObliga
 
 import { CAB_SII } from './siicab.js?v=1';
 import { crearRegistral } from './registral.js?v=15';
-import { crearModelos } from './modelos.js?v=622';
+import { crearModelos } from './modelos.js?v=623';
 import { crearModelos2 } from './modelos2.js?v=13';
 import { crearModelos3 } from './modelos3.js?v=6';
 import { crearCierre } from './cierre.js?v=5';
 import { crearExpediente } from './expediente.js?v=1';
 import { crearRequerim } from './requerim.js?v=1';
-import { crearEspejo } from './espejo.js?v=613';
+import { crearEspejo } from './espejo.js?v=623';
 import { crearSiiPlazo } from './sii-plazo.js?v=2';
 import { crearModelo347 } from './modelo347.js?v=2';
 import { crearUmbrales } from './umbrales.js?v=1';

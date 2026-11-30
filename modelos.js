@@ -1,5 +1,6 @@
 // Bloque 4 · modelos tributarios portados de la aplicación antigua: 232 (operaciones vinculadas) y 583 (producción eléctrica).
 // Los datos de cada modelo se guardan en `registros` (tipo m232 / m583, un registro por empresa y ejercicio).
+import { cruzarPar } from './cruce-grupo.js?v=623';
 import { leerRegistro } from './cachelibros.js?v=1';
 export function crearModelos(c) {
   const { db, S, esc, render, empresa, puede, eur, grande, leerPdf, obl592, bancoDe = () => '', calc303, calc349, calc349Ops } = c;
@@ -1080,19 +1081,6 @@ export function crearModelos(c) {
   // ================= Cruce de facturas del grupo: lo que una empresa emite a otra del grupo frente a lo que la otra tiene en Recibidas (solo lee) =================
   let cruceLibros = false; // los libros de todas las empresas solo se leen al pulsar el botón (son pesados y gastan tráfico de Supabase)
   let cruceTodo = false; // false = solo las diferencias; true = también las facturas que cuadran
-  const facN = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^0+/, '');
-  const espCruce = (l) => /\.I\.(ALQ|INT)/i.test(String(l.codigo ?? ''));
-  // facturas de un libro con una empresa del grupo, agrupadas por nº de factura (si una factura trae línea especial de alquiler o intereses, solo cuenta esa, como en el 232)
-  function facturasCon(libro, nifOtra, ej) {
-    const L = (libro ?? []).filter((l) => String(l.fecha ?? '').slice(0, 4) === String(ej) && nifN(l.nif) === nifOtra), M = new Map();
-    const conEsp = new Set(L.filter(espCruce).map((l) => facN(l.factura)));
-    L.forEach((l) => {
-      const k = facN(l.factura) || `s/n ${l.asiento ?? ''}`; if (conEsp.has(k) && !espCruce(l)) return;
-      const o = M.get(k) ?? { k, factura: String(l.factura ?? '').trim(), fecha: l.ff || l.fecha, base: 0, cuota: 0 };
-      o.base = r2(o.base + (+l.base || 0)); o.cuota = r2(o.cuota + (+l.cuota || 0)); M.set(k, o);
-    });
-    return [...M.values()];
-  }
   function cruceGrupo() {
     const ej = ejercicio(), selAnt = S.sel, lista = (c.empOrden ? c.empOrden() : [...S.empresas]).filter((e) => e.cif), B = new Map(); let cargando = false;
     if (!cruceLibros) return { ej, pares: [], inc: [], cargando: false, nEmp: lista.length, parado: true };
@@ -1101,17 +1089,11 @@ export function crearModelos(c) {
     for (const a of lista) for (const b of lista) {
       if (a.id === b.id) continue;
       const LA = B.get(a.id), LB = B.get(b.id); if (!LA?.E || !LB?.R) continue;
-      const em = facturasCon(LA.E, nifN(b.cif), ej), re = facturasCon(LB.R, nifN(a.cif), ej);
-      if (!em.length && !re.length) continue;
-      const rs = new Map(re.map((x) => [x.k, x])), filas = [];
-      em.forEach((x) => { const y = rs.get(x.k); if (y) { rs.delete(x.k); filas.push({ a, b, e: x, r: y }); } else filas.push({ a, b, e: x, r: null }); });
-      // sin el mismo nº de factura: se empareja por el mismo importe (posible factura registrada con otro número)
-      const solasE = filas.filter((f) => !f.r), solasR = [...rs.values()];
-      solasE.forEach((f) => { const i = solasR.findIndex((y) => Math.abs(y.base - f.e.base) < 0.01 && Math.abs(y.cuota - f.e.cuota) < 0.01); if (i >= 0) { f.r = solasR.splice(i, 1)[0]; f.otroN = true; } });
-      solasR.forEach((y) => filas.push({ a, b, e: null, r: y }));
+      const filas = cruzarPar(LA.E, LB.R, nifN(a.cif), nifN(b.cif), ej).map((f) => ({ a, b, ...f }));
+      if (!filas.length) continue;
       filas.forEach((f) => {
         const dB = f.e && f.r ? r2(f.e.base - f.r.base) : null, dC = f.e && f.r ? r2(f.e.cuota - f.r.cuota) : null;
-        f.est = !f.r ? ['ko', 'Emitida y no recibida'] : !f.e ? ['ko', 'Recibida y no emitida']
+        f.est = f.otroAnio ? ['ok', `Cuadra: emitida en ${f.e.anio}, registrada en ${f.r.anio}`] : !f.r ? ['ko', 'Emitida y no recibida'] : !f.e ? ['ko', 'Recibida y no emitida']
           : Math.abs(dB) > 0.01 || Math.abs(dC) > 0.01 ? ['ko', 'Importe distinto'] : f.otroN ? ['aviso', 'Mismo importe con otro nº de factura']
             : String(f.e.fecha).slice(0, 7) !== String(f.r.fecha).slice(0, 7) ? ['aviso', 'Distinto mes (afecta al 303 de cada periodo)'] : ['ok', 'Cuadra'];
         f.dB = dB; f.dC = dC; inc.push(f);
@@ -1144,7 +1126,7 @@ export function crearModelos(c) {
       ${tablaPares(pares.filter(vale))}
       <h4 class="cu-t gr" style="margin-top:14px">Facturas${cruceTodo ? '' : ' con diferencia o a revisar'}</h4>
       ${tablaFacturas(ver.filter(vale))}`).join('')}
-      <p class="hint">Cruza, para cada pareja de empresas del grupo, las facturas del libro de <b>Emitidas</b> de una con las del libro de <b>Recibidas</b> de la otra, por NIF y número de factura (sin tener en cuenta ceros ni símbolos). Marca las facturas que están solo en un lado, las de distinto importe (base o cuota), las que coinciden en importe pero con otro número de factura y las registradas en distinto mes. Esta pestaña solo lee: no cambia ningún dato. La primera vez lee los libros de todas las empresas; después salen de la memoria.</p></section>`;
+      <p class="hint">Cruza, para cada pareja de empresas del grupo, las facturas del libro de <b>Emitidas</b> de una con las del libro de <b>Recibidas</b> de la otra, por NIF y número de factura (sin tener en cuenta ceros ni símbolos). Marca las facturas que están solo en un lado, las de distinto importe (base o cuota), las que coinciden en importe pero con otro número de factura y las registradas en distinto mes. Si la otra empresa tiene la factura en otro año con el mismo número e importes (por ejemplo, emitida en 2025 y contabilizada en 2026), se da por buena. Esta pestaña solo lee: no cambia ningún dato. La primera vez lee los libros de todas las empresas; después salen de la memoria.</p></section>`;
   }
   // ================= Conciliación cuenta 631 (otros tributos): gasto del balance frente a los recibos de impuestos locales (IBI, IAE, IVTM, vados…). Solo lee lo que ya está cargado =================
   const SYS631 = (id, ej) => S.registros.find((r) => r.tipo === 'sys' && r.empresa_id === id && r.ejercicio === ej)?.datos?.cuentas ?? null;
