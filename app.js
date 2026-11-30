@@ -201,9 +201,9 @@ const GRUPOS = [
   ['9.- INFORMACIÓN SEGURIDAD SOCIAL', ['nom', 'nommes', 'cssoc', 'cnom', 'ssobl'], 'tgss', 'Nóminas, Seguridad Social y obligaciones laborales.'],
   ['10.- EXENCIONES Y LEYES', ['leyiva', 'leyrfac', 'leyexen', 'leyrev', 'leyfac', 'leyask'], 'ley', 'Ley 37/1992 del IVA y Reglamento de facturación: lo más importante, exenciones, revisión de las facturas emitidas y recibidas y consulta.'],
   ['11.- ADMINISTRACIÓN', ['vistas', 'usuarios', 'envio', 'hist', 'copia', 'tareas', 'certret', 'chklib', 'lt'], 'adm', 'Usuarios, roles y acceso a las empresas, certificados de retenciones, errores en los libros y liquidaciones tributarias.'],
-  ['12.- PROVEEDORES', ['cli', 'prov', 'tprov'], 'conc', 'Listados de proveedores y clientes del ERP con su país, y seguimiento de las transacciones pendientes de proveedores.'],
-  ['13.- CBAM', ['cbamimp', 'cbaminst', 'cbamemi', 'cbamedua', 'cbamcalc', 'cbamaut', 'cbaminf', 'cbamcal', 'cbamdoc'], 'conc', 'Mecanismo de Ajuste en Frontera por Carbono: importaciones de los DUA, operadores e instalaciones, emisiones, certificados e informe trimestral.'],
-  ['ASISTENTE', ['cierre', 'exped', 'notif', 'reqres', 'vies', 'camblib', 'plazoded', 'devol', 'espejo', 'reglas'], 'conc', 'Cierre y expediente, notificaciones y requerimientos, controles de IVA, espejo del grupo y reglas aprendidas.'],
+  ['12.- PROVEEDORES', ['cli', 'prov', 'tprov'], 'prov', 'Listados de proveedores y clientes del ERP con su país, y seguimiento de las transacciones pendientes de proveedores.'],
+  ['13.- CBAM', ['cbamimp', 'cbaminst', 'cbamemi', 'cbamedua', 'cbamcalc', 'cbamaut', 'cbaminf', 'cbamcal', 'cbamdoc'], 'cbam', 'Mecanismo de Ajuste en Frontera por Carbono: importaciones de los DUA, operadores e instalaciones, emisiones, certificados e informe trimestral.'],
+  ['ASISTENTE', ['cierre', 'exped', 'notif', 'reqres', 'vies', 'camblib', 'plazoded', 'devol', 'espejo', 'reglas'], 'asis', 'Cierre y expediente, notificaciones y requerimientos, controles de IVA, espejo del grupo y reglas aprendidas.'],
 ];
 // Pestañas de conciliación: su botón de imprimir saca el resumen en A4 apaisado, ajustado a una hoja
 const CONC_TABS = new Set(['au111', 'au115', 'au123', 'au303', 'ivadif', 'c349i', 'c202', 'c200', 'c592', 'c583', 'c232', 'cruce', 'c631', 'chklib', 'cva', 'conc', 'rsop', 'adif', 'cis', 'concall', 'certret', 'concsiie', 'concsiir', 'cssoc']);
@@ -243,7 +243,7 @@ const insignia = (id) => {
   const b = (BADGES_APP[id] ?? M.badges[id])?.();
   return b ? `<span class="badge ${b.c ?? ''}">${esc(b.t)}</span>` : '';
 };
-const ICONOS = { aeat: 'png', rm: 'png', pgc: 'jpg', sii: 'png', tgss: 'png', emp: 'svg', ef: 'svg', conc: 'svg', ley: 'svg', adm: 'svg' };
+const ICONOS = { aeat: 'png', rm: 'png', pgc: 'jpg', sii: 'png', tgss: 'png', emp: 'svg', ef: 'svg', conc: 'svg', ley: 'svg', adm: 'svg', prov: 'svg', cbam: 'svg', asis: 'svg' };
 const iconoGrupo = (k) => (k === 'emp' && S.sel ? logoHtml(S.empresas.find((x) => x.id === S.sel), 'gico') // «Información empresa»: el logo de la empresa elegida
   : k ?`<img class="gico" src="logos/grupo-${k}.${ICONOS[k]}?v=11" alt="" onerror="this.remove()">` : '');
 
