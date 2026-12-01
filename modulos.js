@@ -2836,6 +2836,9 @@ export function crearModulos(c) {
   // Columnas: ['c',código,etiqueta,desplazamiento] suma debe+haber del tipo · ['f',clave,etiqueta,fórmula,esDiferencia] · ['s',clave,etiqueta] saldo real al cierre
   //           ['x',clave,etiqueta,fuente] dato externo (nóminas, presentados o a mano) · ['a',clave,etiqueta,de] acumulado.  {S} = sigla de la empresa en los asientos
   const P2 = (a, n) => !!n && a.startsWith(n);
+  // 4720.0 y 4722.0: SIGLA-XXXX (cuatro cifras) al haber es la liquidación del IVA; el resto de asientos con la sigla, al debe, son de factura
+  const tipo472 = (a, d, h, S) => { const sg = String(S || '').toUpperCase(); if (!sg || !a.startsWith(sg + '-')) return d ? 'OD' : 'OH'; const liq = /^\d{4}$/.test(a.slice(sg.length + 1)); return !d && liq ? 'S' : d && !liq ? 'F' : d ? 'OD' : 'OH'; };
+  const COLS_472 = [['c', 'F', '{S} - Asientos de factura (debe)'], ['c', 'S', '{S}-XXXX - Liquidaciones IVA (haber)'], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['s', 'SC', 'Saldo Cuenta']];
   const CTAS_BASE = {
     c4650: { cta: '4650.01', desc: 'Remuneraciones pendientes de pago', tit: 'RESUMEN MENSUAL REMUNERACIONES PENDIENTES DE PAGO - EXCEL NÓMINAS', per: 'mes',
       tipo: (a, d) => (P2(a, 'PN') ? 'PN' : P2(a, 'N') ? 'N' : d ? 'OD' : 'OH'), codes: ['PN', 'OD', 'OH', 'N'],
@@ -2852,12 +2855,8 @@ export function crearModulos(c) {
       cols: [['c', 'I', 'I - Impuesto Devengado'], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'DEV', 'DEV - Devoluciones de IS (cobradas ejercicio siguiente)', 'Y'],
         ['f', 'SE', 'Saldo del ejercicio (I + OD − OH − DEV)', (v) => v.I + v.OD - v.OH - v.DEV], ['a', 'SA', 'Saldo acumulado', 'SE'],
         ['x', 'M', 'Impuesto Presentado Mod. 200', 'man'], ['f', 'D', 'Diferencia (I − Impuesto Presentado)', (v) => (v.M === null ? null : v.I - v.M), true], ['a', 'AC', 'Acumulado diferencias', 'D']] },
-    c472000: { cta: '472000000', desc: 'H.P. IVA soportado nacional', tit: 'RESUMEN MENSUAL H.P. IVA SOPORTADO NACIONAL', per: 'mes',
-      tipo: (a, d, h, S) => (/^RS/.test(a) || (S && new RegExp(`^${S}-\\d{1,6}$`).test(a)) ? 'S' : d ? 'OD' : 'OH'), codes: ['OD', 'OH', 'S'],
-      cols: [['c', 'OD', 'OD - IVA soportado (debe)'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'S', '{S} - Liquidaciones IVA'], ['s', 'SC', 'Saldo Cuenta']] },
-    c472200: { cta: '472200000', desc: 'H.P. IVA soportado intracomunitario', tit: 'RESUMEN MENSUAL H.P. IVA SOPORTADO INTRACOMUNITARIO', per: 'mes',
-      tipo: (a, d, h, S) => (/^RS/.test(a) || (S && new RegExp(`^${S}-\\d{1,6}$`).test(a)) ? 'S' : d ? 'OD' : 'OH'), codes: ['OD', 'OH', 'S'],
-      cols: [['c', 'OD', 'OD - IVA soportado (debe)'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'S', '{S} - Liquidaciones IVA'], ['s', 'SC', 'Saldo Cuenta']] },
+    c472000: { cta: '472000000', desc: 'H.P. IVA soportado nacional', tit: 'RESUMEN MENSUAL H.P. IVA SOPORTADO NACIONAL', per: 'mes', tipo: tipo472, codes: ['F', 'S', 'OD', 'OH'], cols: COLS_472 },
+    c472200: { cta: '472200000', desc: 'H.P. IVA soportado intracomunitario', tit: 'RESUMEN MENSUAL H.P. IVA SOPORTADO INTRACOMUNITARIO', per: 'mes', tipo: tipo472, codes: ['F', 'S', 'OD', 'OH'], cols: COLS_472 },
     c472201: { cta: '472200001', desc: 'H.P. IVA soportado importaciones - DUAs', tit: 'RESUMEN MENSUAL H.P. IVA SOPORTADO IMPORTACIONES - DUAS', per: 'mes',
       tipo: (a, d, h, S) => (/^RS/.test(a) || (S && new RegExp(`^${S}-\\d{1,6}$`).test(a)) ? 'S' : d ? 'OD' : 'OH'), codes: ['OD', 'OH', 'S'],
       cols: [['c', 'OD', 'OD - IVA soportado (debe)'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'S', '{S} - Liquidaciones IVA'], ['s', 'SC', 'Saldo Cuenta']] },
