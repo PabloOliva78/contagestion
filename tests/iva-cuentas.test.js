@@ -10,6 +10,13 @@ test('472200001: al cargar el PDF el asiento 01… al debe lleva el prefijo DUA'
   assert.deepStrictEqual([l(10, 0, '01019417'), l(0, 10, 'HER-4670'), l(0, 10, '01019418')], ['DUA-01019417', 'HER-4670', '01019418']);
 });
 
+test('PDF de D365: el asiento partido en dos líneas se junta', async () => {
+  const { leerMayorPdf } = await import('../lectores.js');
+  const t = (x, y, str) => ({ x, y, str });
+  const r = leerMayorPdf([[t(40, 500, '10/03/2026'), t(148, 500, 'MAX-'), t(280, 500, '472000000'), t(500, 500, 'EUR'), t(520, 500, '5,00'), t(540, 500, '0,00'), t(560, 500, '5,00'), t(580, 500, '0,00'), t(148, 490, '110010270'), t(400, 490, 'Factura')]]);
+  assert.strictEqual(r[0].asiento, 'MAX-110010270');
+});
+
 test('472 / 477: cada cuenta se compara solo con sus códigos del libro', async () => {
   const { conciliarIva } = await mod();
   const mayor = [ap('472000000', 'MAX-110000001', 21, 0), ap('472000000', '110000002', 10, 0), ap('472200000', 'MAX-110000003', 42, 0), ap('472200001', 'DUA-110000004', 100, 0), ap('472000000', 'MAX-110000005', 5, 0)];

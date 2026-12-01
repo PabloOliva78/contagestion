@@ -362,7 +362,10 @@ export function leerMayorPdf(pags) {
         const bruta = en(275, 392), [cta, ...cen] = bruta.split('-').map((s) => s.trim()).filter(Boolean);
         cur = { fecha: fechaIso(fecha.str.trim()), asiento: en(140, 205), cuenta: cta || '', centro: cen[0] || '', desc: [en(392, 478)], debe: imp[2] ?? 0, haber: imp[3] ?? 0 };
         out.push(cur);
-      } else if (cur && !r.some((i) => i.x < 85)) cur.desc.push(r.filter((i) => i.x >= 392 && i.x < 478).map((i) => i.str.trim()).join(' '));
+      } else if (cur && !r.some((i) => i.x < 85)) {
+        if (cur.asiento.endsWith('-')) cur.asiento += r.filter((i) => i.x >= 140 && i.x < 205).map((i) => i.str.trim()).join(''); // siglas anchas (MAX-, GRU-): el número del asiento salta a la línea siguiente
+        cur.desc.push(r.filter((i) => i.x >= 392 && i.x < 478).map((i) => i.str.trim()).join(' '));
+      }
       else cur = null; // totales, saldo, cabeceras de página y de cuenta
     }
   }

@@ -2,7 +2,7 @@
 // Tres tipos de pestaña: lista de registros (tabla `registros`), ficha (`empresas.datos`)
 // y documental (huecos con fecha, referencia y archivo en Storage, bucket `documentos`).
 import { clasificar, nifDe, lineasPagina, leerCenso, leerActividades, leerObligaciones, leerSituacion,
-  leerRepresentantes, leerParticipes, leerLocal, leerXlsx, leerSYS, resumenSYS, leerSituacionCompleta, leerLibroIVA, leerLibroBC, completarNumeroMov, leerMayor, leerMayorPdf, prefijoAsiento, fundaeFilas, leerSII, conciliarSII, conciliarSiiCompleta, normFac, normNif, rangoPeriodo, MARGEN_SII, calcular303, siiVigente, periodoSii, calcularRet, calcular349, calcular349Ops, casillasPDF, cabeceraPresentado, valoresPresentado } from './lectores.js?v=636';
+  leerRepresentantes, leerParticipes, leerLocal, leerXlsx, leerSYS, resumenSYS, leerSituacionCompleta, leerLibroIVA, leerLibroBC, completarNumeroMov, leerMayor, leerMayorPdf, prefijoAsiento, fundaeFilas, leerSII, conciliarSII, conciliarSiiCompleta, normFac, normNif, rangoPeriodo, MARGEN_SII, calcular303, siiVigente, periodoSii, calcularRet, calcular349, calcular349Ops, casillasPDF, cabeceraPresentado, valoresPresentado } from './lectores.js?v=637';
 
 import { CAB_SII } from './siicab.js?v=1';
 import { crearRegistral } from './registral.js?v=15';
@@ -2841,6 +2841,8 @@ export function crearModulos(c) {
   const COLS_472 = [['c', 'F', '{S} - Asientos de factura (debe)'], ['c', 'S', '{S}-XXXX - Liquidaciones IVA (haber)'], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['s', 'SC', 'Saldo Cuenta']];
   // 4722.1: asientos de DUA (empiezan por 01) al debe; SIGLA-XXXX al haber es la liquidación de los DUA
   const tipo4721 = (a, d, h, S) => { const sg = String(S || '').toUpperCase(); if (!d && sg && a.startsWith(sg + '-') && /^\d{4}$/.test(a.slice(sg.length + 1))) return 'S'; return d && /^(DUA-?)?01\d/.test(sg ? a.replace(sg + '-', '') : a) ? 'DUA' : d ? 'OD' : 'OH'; };
+  // 4770.0: SIGLA y 3 o 4 cifras al debe es la liquidación del IVA; la sigla con más cifras al haber (los abonos, en negativo) son los asientos de factura
+  const tipo477 = (a, d, h, S) => { const sg = String(S || '').toUpperCase(), num = sg && a.startsWith(sg + '-') ? a.slice(sg.length + 1) : ''; return d && /^\d{3,4}$/.test(num) ? 'S' : !d && /^\d{5,}$/.test(num) ? 'F' : d ? 'OD' : 'OH'; };
   const CTAS_BASE = {
     c4650: { cta: '4650.01', desc: 'Remuneraciones pendientes de pago', tit: 'RESUMEN MENSUAL REMUNERACIONES PENDIENTES DE PAGO - EXCEL NÓMINAS', per: 'mes',
       tipo: (a, d) => (P2(a, 'PN') ? 'PN' : P2(a, 'N') ? 'N' : d ? 'OD' : 'OH'), codes: ['PN', 'OD', 'OH', 'N'],
@@ -2897,9 +2899,8 @@ export function crearModulos(c) {
       cols: [['c', 'PS', 'PS - Pago Seguridad Social', 1], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'IT', 'IT - Rectificaciones IT'], ['c', 'CB', 'CB - Rectificaciones cursos Bonif.'], ['c', 'N', 'N - Seguridad Social Devengada'],
         ['f', 'SP', 'Saldo del periodo (PS + OD) − (OH + IT + CB + N)', (v) => (v.PS + v.OD) - (v.OH + v.IT + v.CB + v.N)], ['a', 'SC', 'Saldo acumulado', 'SP'],
         ['x', 'G', 'Seguridad Social Gestoría', 'nom:ssTot'], ['f', 'D', 'Diferencia (PS − Seguridad Social Gestoría)', (v) => (v.G === null ? null : v.PS - v.G), true], ['a', 'AC', 'Acumulado diferencias', 'D']] },
-    c477000: { cta: '477000000', desc: 'H.P. IVA repercutido nacional', tit: 'RESUMEN MENSUAL H.P. IVA REPERCUTIDO NACIONAL', per: 'mes',
-      tipo: (a, d, h, S) => (/^RS/.test(a) || (S && new RegExp(`^${S}-\\d{1,6}$`).test(a)) ? 'S' : d ? 'OD' : 'OH'), codes: ['OD', 'OH', 'S'],
-      cols: [['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - IVA repercutido (haber)'], ['c', 'S', '{S} - Liquidaciones IVA'], ['s', 'SC', 'Saldo Cuenta']] },
+    c477000: { cta: '477000000', desc: 'H.P. IVA repercutido nacional', tit: 'RESUMEN MENSUAL H.P. IVA REPERCUTIDO NACIONAL', per: 'mes', tipo: tipo477, codes: ['S', 'OD', 'OH', 'F'],
+      cols: [['c', 'S', '{S}-XXXX - Liquidaciones IVA (debe)'], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'F', '{S} - Asientos de factura (haber)'], ['s', 'SC', 'Saldo Cuenta']] },
     c6400: { cta: '6400.01', desc: 'Sueldos y salarios', tit: 'RESUMEN SALARIOS - NÓMINAS', per: 'mes',
       tipo: (a, d) => { const p = a.split('-')[0]; return p === 'N' || p === 'RTB' ? 'N' : p === 'IT' ? 'IT' : p === 'OD' ? 'OD' : p === 'OH' ? 'OH' : p === 'C' || p[0] === 'I' ? 'C' : d ? 'OD' : 'OH'; }, codes: ['N', 'IT', 'OD', 'OH', 'C'],
       cols: [['c', 'N', 'N - Salarios Nóminas'], ['c', 'IT', 'IT - Bajas'], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'C', 'C - Cierre del Ejercicio'],
