@@ -2838,7 +2838,7 @@ export function crearModulos(c) {
   const P2 = (a, n) => !!n && a.startsWith(n);
   // 4720.0 y 4722.0: SIGLA-XXXX (cuatro cifras) al haber es la liquidación del IVA; el resto de asientos con la sigla, al debe, son de factura
   const tipo472 = (a, d, h, S) => { const sg = String(S || '').toUpperCase(); if (!sg || !a.startsWith(sg + '-')) return d ? 'OD' : 'OH'; const liq = /^\d{4}$/.test(a.slice(sg.length + 1)); return !d && liq ? 'S' : d && !liq ? 'F' : d ? 'OD' : 'OH'; };
-  const COLS_472 = [['c', 'F', '{S} - Asientos de factura (debe)'], ['c', 'S', '{S}-XXXX - Liquidaciones IVA (haber)'], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['s', 'SC', 'Saldo Cuenta']];
+  const COLS_472 = [['c', 'F', '{S} - Asientos de factura (debe)'], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'S', '{S}-XXXX - Liquidaciones IVA (haber)'], ['s', 'SC', 'Saldo Cuenta']];
   // 4722.1: asientos de DUA (empiezan por 01) al debe; SIGLA-XXXX al haber es la liquidación de los DUA
   const tipo4721 = (a, d, h, S) => { const sg = String(S || '').toUpperCase(); if (!d && sg && a.startsWith(sg + '-') && /^\d{4}$/.test(a.slice(sg.length + 1))) return 'S'; return d && /^(DUA-?)?01\d/.test(sg ? a.replace(sg + '-', '') : a) ? 'DUA' : d ? 'OD' : 'OH'; };
   // 4770.0: SIGLA y 3 o 4 cifras al debe es la liquidación del IVA; la sigla con más cifras al haber (los abonos, en negativo) son los asientos de factura
