@@ -11,6 +11,9 @@ test('472 / 477: cada cuenta se compara solo con sus códigos del libro', async 
   const r = (k) => conciliarIva(k, mayor, libro, 2026, '2026-01-01', '2026-12-31');
   const nac = r('4720');
   assert.deepStrictEqual(nac.filas.map((f) => [f.asiento, f.est, f.dif]), [['MAX-110000001', 'ok', 0], ['MAX-110000002', 'dif', -0.5], ['MAX-110000005', 'cta', 5], ['MAX-110000006', 'libro', -3]]);
+  const { COD_4720 } = await mod();
+  assert.strictEqual(COD_4720.length, 8);
+  assert.strictEqual(conciliarIva('4720', [], [li('MAX-110000008', 'S.NC.RDN', 1)], 2026, '2026-01-01', '2026-12-31').filas.length, 0);
   assert.deepStrictEqual(r('4722').filas.map((f) => f.est), ['ok']);
   assert.deepStrictEqual(r('47221').filas.map((f) => f.est), ['ok']);
 });
