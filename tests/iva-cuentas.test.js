@@ -4,6 +4,12 @@ const mod = () => import('../iva-cuentas.js');
 const ap = (digitos, asiento, debe, haber, fecha = '2026-03-10', desc = '') => ({ digitos, cuenta: digitos, asiento, debe, haber, fecha, desc });
 const li = (asiento, codigo, cuota, fecha = '2026-03-10') => ({ asiento, codigo, cuota, base: 0, fecha, factura: asiento, nombre: 'P' });
 
+test('472200001: al cargar el PDF el asiento 01… al debe lleva el prefijo DUA', async () => {
+  const { prefijoAsiento } = await import('../lectores.js');
+  const l = (debe, haber, asiento) => prefijoAsiento({ digitos: '472200001', asiento, debe, haber, desc: '' }, 'HER');
+  assert.deepStrictEqual([l(10, 0, '01019417'), l(0, 10, 'HER-4670'), l(0, 10, '01019418')], ['DUA-01019417', 'HER-4670', '01019418']);
+});
+
 test('472 / 477: cada cuenta se compara solo con sus códigos del libro', async () => {
   const { conciliarIva } = await mod();
   const mayor = [ap('472000000', 'MAX-110000001', 21, 0), ap('472000000', '110000002', 10, 0), ap('472200000', 'MAX-110000003', 42, 0), ap('472200001', 'DUA-110000004', 100, 0), ap('472000000', 'MAX-110000005', 5, 0)];

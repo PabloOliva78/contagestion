@@ -2,7 +2,7 @@
 // Tres tipos de pestaña: lista de registros (tabla `registros`), ficha (`empresas.datos`)
 // y documental (huecos con fecha, referencia y archivo en Storage, bucket `documentos`).
 import { clasificar, nifDe, lineasPagina, leerCenso, leerActividades, leerObligaciones, leerSituacion,
-  leerRepresentantes, leerParticipes, leerLocal, leerXlsx, leerSYS, resumenSYS, leerSituacionCompleta, leerLibroIVA, leerLibroBC, completarNumeroMov, leerMayor, leerMayorPdf, prefijoAsiento, fundaeFilas, leerSII, conciliarSII, conciliarSiiCompleta, normFac, normNif, rangoPeriodo, MARGEN_SII, calcular303, siiVigente, periodoSii, calcularRet, calcular349, calcular349Ops, casillasPDF, cabeceraPresentado, valoresPresentado } from './lectores.js?v=629';
+  leerRepresentantes, leerParticipes, leerLocal, leerXlsx, leerSYS, resumenSYS, leerSituacionCompleta, leerLibroIVA, leerLibroBC, completarNumeroMov, leerMayor, leerMayorPdf, prefijoAsiento, fundaeFilas, leerSII, conciliarSII, conciliarSiiCompleta, normFac, normNif, rangoPeriodo, MARGEN_SII, calcular303, siiVigente, periodoSii, calcularRet, calcular349, calcular349Ops, casillasPDF, cabeceraPresentado, valoresPresentado } from './lectores.js?v=636';
 
 import { CAB_SII } from './siicab.js?v=1';
 import { crearRegistral } from './registral.js?v=15';
@@ -2839,6 +2839,8 @@ export function crearModulos(c) {
   // 4720.0 y 4722.0: SIGLA-XXXX (cuatro cifras) al haber es la liquidación del IVA; el resto de asientos con la sigla, al debe, son de factura
   const tipo472 = (a, d, h, S) => { const sg = String(S || '').toUpperCase(); if (!sg || !a.startsWith(sg + '-')) return d ? 'OD' : 'OH'; const liq = /^\d{4}$/.test(a.slice(sg.length + 1)); return !d && liq ? 'S' : d && !liq ? 'F' : d ? 'OD' : 'OH'; };
   const COLS_472 = [['c', 'F', '{S} - Asientos de factura (debe)'], ['c', 'S', '{S}-XXXX - Liquidaciones IVA (haber)'], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['s', 'SC', 'Saldo Cuenta']];
+  // 4722.1: asientos de DUA (empiezan por 01) al debe; SIGLA-XXXX al haber es la liquidación de los DUA
+  const tipo4721 = (a, d, h, S) => { const sg = String(S || '').toUpperCase(); if (!d && sg && a.startsWith(sg + '-') && /^\d{4}$/.test(a.slice(sg.length + 1))) return 'S'; return d && /^(DUA-?)?01\d/.test(sg ? a.replace(sg + '-', '') : a) ? 'DUA' : d ? 'OD' : 'OH'; };
   const CTAS_BASE = {
     c4650: { cta: '4650.01', desc: 'Remuneraciones pendientes de pago', tit: 'RESUMEN MENSUAL REMUNERACIONES PENDIENTES DE PAGO - EXCEL NÓMINAS', per: 'mes',
       tipo: (a, d) => (P2(a, 'PN') ? 'PN' : P2(a, 'N') ? 'N' : d ? 'OD' : 'OH'), codes: ['PN', 'OD', 'OH', 'N'],
@@ -2857,9 +2859,8 @@ export function crearModulos(c) {
         ['x', 'M', 'Impuesto Presentado Mod. 200', 'man'], ['f', 'D', 'Diferencia (I − Impuesto Presentado)', (v) => (v.M === null ? null : v.I - v.M), true], ['a', 'AC', 'Acumulado diferencias', 'D']] },
     c472000: { cta: '472000000', desc: 'H.P. IVA soportado nacional', tit: 'RESUMEN MENSUAL H.P. IVA SOPORTADO NACIONAL', per: 'mes', tipo: tipo472, codes: ['F', 'S', 'OD', 'OH'], cols: COLS_472 },
     c472200: { cta: '472200000', desc: 'H.P. IVA soportado intracomunitario', tit: 'RESUMEN MENSUAL H.P. IVA SOPORTADO INTRACOMUNITARIO', per: 'mes', tipo: tipo472, codes: ['F', 'S', 'OD', 'OH'], cols: COLS_472 },
-    c472201: { cta: '472200001', desc: 'H.P. IVA soportado importaciones - DUAs', tit: 'RESUMEN MENSUAL H.P. IVA SOPORTADO IMPORTACIONES - DUAS', per: 'mes',
-      tipo: (a, d, h, S) => (/^RS/.test(a) || (S && new RegExp(`^${S}-\\d{1,6}$`).test(a)) ? 'S' : d ? 'OD' : 'OH'), codes: ['OD', 'OH', 'S'],
-      cols: [['c', 'OD', 'OD - IVA soportado (debe)'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'S', '{S} - Liquidaciones IVA'], ['s', 'SC', 'Saldo Cuenta']] },
+    c472201: { cta: '472200001', desc: 'H.P. IVA soportado importaciones - DUAs', tit: 'RESUMEN MENSUAL H.P. IVA SOPORTADO IMPORTACIONES - DUAS', per: 'mes', tipo: tipo4721, codes: ['DUA', 'OD', 'OH', 'S'],
+      cols: [['c', 'DUA', 'DUA - Asientos DUA (debe)'], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'S', '{S}-XXXX - Liquidaciones DUAs (haber)'], ['s', 'SC', 'Saldo Cuenta']] },
     c4730: { cta: '4730.05', desc: 'H.P. reten. y pagos a cta - Pagos fraccionados IS (Mod. 202)', tit: 'RESUMEN POR PERIODO DE PAGO FRACCIONADO (1P / 2P / 3P) - MOD 202', per: 'p202',
       tipo: (a, d) => (P2(a, 'PM') ? 'PM' : P2(a, 'I') ? 'I' : d ? 'OD' : 'OH'), codes: ['PM', 'OD', 'OH', 'I'],
       cols: [['c', 'PM', 'PM - Pago Mod. 202'], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'I', 'I - Impto. Devengado'],

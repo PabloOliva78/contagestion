@@ -394,6 +394,7 @@ export function prefijoAsiento(l, sigla) {
     case '4750.01': p = /RECLASIF/.test(t) ? 'RS' : D && pago && mod(303) ? 'PM' : ''; break;
     case '4750.10': p = H && /\bDUA/.test(t) ? 'DUA' : ''; break;
     case '4751.01': p = D && mod(111) ? (/ACT|ECONOM|PROF/.test(t) && !/TRABAJO/.test(t) ? 'PP' : 'PN') : H && nom ? 'N' : ''; break;
+    case '4722.01': p = D && /^01\d/.test(a) ? 'DUA' : ''; break; // IVA de los DUA (472200001): asientos 01…
     case '4751.02': p = D && pago && mod(115) ? 'PA' : ''; break;
     case '4751.04': p = D && pago && mod(123) ? 'PI' : ''; break;
     case '4730.05': p = D && pago && mod(202) ? 'PM' : ''; break;
