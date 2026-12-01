@@ -3,21 +3,23 @@
 const r2 = (x) => Math.round(x * 100) / 100 + 0;
 const MARGEN = 0.02; // céntimos de redondeo
 const RETENCION = /^(R\.)?I\./; // códigos de retención (I.ALQ, R.I.INT, I.PR…): no son IVA y van a las cuentas 473 / 4751
-const AUTOREP = /^(R\.UE\.(NR|RD|SR)|R\.ISP\.|S\.NC\.ISP\.A)/; // autorrepercusión: el libro puede traer la cuota con el signo contrario al de la cuenta
 const APERTURA = /^(C\d{4}|C-?\d{2}\b|CIERRE|APERTURA)/i;
 // el asiento se compara por su número final, sin la sigla ni los prefijos que pone la aplicación («MAX-110005056» = «110005056»)
 export const claveAsiento = (a) => { const t = String(a ?? '').trim().toUpperCase(); return (/(\d+)$/.exec(t)?.[1] ?? t).replace(/^0+(?=.)/, ''); };
 
 // códigos del libro de soportado que van a la 4720.0 (nacional, incluida la inversión del sujeto pasivo)
-export const COD_4720 = ['S.NC.NR', 'S.NC.RD', 'S.NC.SR', 'S.NC.ISP', 'S.ISP.NR', 'S.ISP.RD', 'IN.NR', 'IN.RD'];
+export const COD_4720 = ['S.NC.NR', 'S.NC.RD', 'S.NC.RDN', 'S.NC.SR', 'S.NC.SRN', 'S.NC.ISP', 'S.ISP.NR', 'S.ISP.RD', 'IN.NR', 'IN.RD'];
 // códigos del libro de soportado que van a la 4722.0 (intracomunitario)
 export const COD_4722 = ['S.UE.NR', 'S.UE.NR.SR', 'S.UE.RD', 'S.UE.RD.SR', 'S.UE.SR'];
+// códigos del libro de soportado que van a la 4722.1 (DUA de importación) y del repercutido que van a la 4770.0 (nacional)
+export const COD_47221 = ['DUA', 'DUARED', 'DUALCNR', 'DUALCRED'];
+export const COD_4770 = ['R.NC.NR', 'R.NC.RD', 'R.NC.RDN', 'R.NC.SR', 'R.NC.SRN'];
 // cada cuenta se compara solo con las líneas del libro que le corresponden: nacional (incluida la inversión del sujeto pasivo), intracomunitario y DUA de importación
 export const LADOS = {
   4720: { cta: '472000000', corto: '4720.0', nom: 'Soportado nacional e ISP', libro: 'fact-R', nomLibro: 'Libro de IVA soportado', es: (d) => d.startsWith('4720'), cod: (c) => COD_4720.includes(c) },
   4722: { cta: '472200000', corto: '4722.0', nom: 'Soportado intracomunitario', libro: 'fact-R', nomLibro: 'Libro de IVA soportado', es: (d) => d === '472200000', cod: (c) => COD_4722.includes(c) },
-  47221: { cta: '472200001', corto: '4722.1', nom: 'Soportado DUA importaciones', libro: 'fact-R', nomLibro: 'Libro de IVA soportado', es: (d) => d === '472200001', cod: (c) => /^DUA/.test(c) },
-  477: { cta: '477000000', corto: '477', nom: 'IVA repercutido', libro: 'fact-E', nomLibro: 'Libro de IVA repercutido', es: (d) => d.startsWith('477'), cod: () => true },
+  47221: { cta: '472200001', corto: '4722.1', nom: 'Soportado DUA importaciones', libro: 'fact-R', nomLibro: 'Libro de IVA soportado', es: (d) => d === '472200001', cod: (c) => COD_47221.includes(c) },
+  477: { cta: '477000000', corto: '4770.0', nom: 'Repercutido nacional', libro: 'fact-E', nomLibro: 'Libro de IVA repercutido', es: (d) => d.startsWith('4770'), cod: (c) => COD_4770.includes(c) },
 };
 const importe = (lado, l) => (lado === '477' ? (+l.haber || 0) - (+l.debe || 0) : (+l.debe || 0) - (+l.haber || 0));
 
@@ -54,26 +56,24 @@ export function conciliarIva(lado, mayor, libro, ej, desde, hasta) {
     const cuota = b?.cuota ?? 0, imp = c?.imp ?? 0;
     let est;
     if (b && c) {
-      const autorep = String(lado) === '477' && [...b.codigos].every((x) => AUTOREP.test(x));
-      est = Math.abs(imp - cuota) <= MARGEN ? 'ok' : autorep && Math.abs(imp + cuota) <= MARGEN ? 'okAuto' : 'dif';
+      est = Math.abs(imp - cuota) <= MARGEN ? 'ok' : 'dif';
     } else if (b) { if (Math.abs(cuota) < 0.005) continue; est = 'libro'; } else {
       const a = c.asiento.toUpperCase();
       if (deLiq.has(g.k) || /^RS|^[A-Z]{2,4}-\d{1,6}$/.test(a) || /LIQ|RECLASIF|MOD\.?\s*303/i.test(c.desc)) { liq.n++; liq.imp = r2(liq.imp + imp); continue; }
       if (Math.abs(imp) < 0.005) continue;
       est = 'cta';
     }
-    const enCta = est === 'okAuto' ? -cuota : cuota; // la cuota del libro, con el signo con que va en la cuenta (así los totales cuadran)
-    filas.push({ est, fecha, asiento: b?.asiento || c.asiento, cuota: enCta, imp, dif: r2(imp - enCta),base: b?.base ?? null,
+    filas.push({ est, fecha, asiento: b?.asiento || c.asiento, cuota, imp, dif: r2(imp - cuota), base: b?.base ?? null,
       facturas: [...(b?.facturas ?? [])].join(', '), nombre: [...(b?.nombres ?? [])].join(', ') || c?.desc || '', codigos: [...(b?.codigos ?? [])].join(', '), cuentas: [...(c?.cuentas ?? [])].join(', '),
       otra: est === 'libro' || est === 'dif' ? [...(otras.get(g.k) ?? [])].filter((d) => !L.es(d)).join(', ') : '' });
   }
   filas.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.asiento.localeCompare(b.asiento));
   const suma = (f, L2 = filas) => r2(L2.reduce((s, x) => s + x[f], 0));
   const cuenta = (e) => { const x = filas.filter((f) => e.includes(f.est)); return { n: x.length, cuota: suma('cuota', x), imp: suma('imp', x), dif: suma('dif', x) }; };
-  const meses = [...new Set(filas.map((f) => f.fecha.slice(0, 7)))].sort().map((m) => { const x = filas.filter((f) => f.fecha.startsWith(m)); return { mes: m, cuota: suma('cuota', x), imp: suma('imp', x), dif: suma('dif', x), mal: x.filter((f) => !f.est.startsWith('ok')).length }; });
+  const meses = [...new Set(filas.map((f) => f.fecha.slice(0, 7)))].sort().map((m) => { const x = filas.filter((f) => f.fecha.startsWith(m)); return { mes: m, cuota: suma('cuota', x), imp: suma('imp', x), dif: suma('dif', x), mal: x.filter((f) => !f.est === 'ok').length }; });
   return { filas, meses, liq, aper, apuntes: n, min, max,
     tot: { cuota: suma('cuota'), imp: suma('imp'), dif: suma('dif') },
-    est: { ok: cuenta(['ok', 'okAuto']), dif: cuenta(['dif']), libro: cuenta(['libro']), cta: cuenta(['cta']) } };
+    est: { ok: cuenta(['ok']), dif: cuenta(['dif']), libro: cuenta(['libro']), cta: cuenta(['cta']) } };
 }
 
 export function crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo, cargandoTxt, sinEmpresa }) {
@@ -81,7 +81,7 @@ export function crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo,
   const num = (v) => (Number(v) || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
   const fecha = (f) => String(f ?? '').split('-').reverse().join('/');
   const sit = (f) => TXT[f.est] + (f.otra ? ` · el asiento está también en la ${f.otra}` : '');
-  const TXT = { ok: 'Cuadra', okAuto: 'Cuadra (autorrepercusión)', dif: 'Cuota distinta', libro: 'En el libro y no en la cuenta', cta: 'En la cuenta y no en el libro' };
+  const TXT = { ok: 'Cuadra', dif: 'Cuota distinta', libro: 'En el libro y no en la cuenta', cta: 'En la cuenta y no en el libro' };
   const fer = () => empresa()?.cif === 'B18546614';
 
   function vista() {
@@ -91,14 +91,15 @@ export function crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo,
     if (!M || !R || !F) return cargandoTxt;
     const ej = Number(S.ejercicio), rg = rangoPeriodo(ej, S.periodo), lib = { 'fact-R': R, 'fact-E': F };
     const D = Object.fromEntries(Object.entries(LADOS).map(([k, L]) => [k, conciliarIva(k, M, lib[L.libro], ej, rg.desde, rg.hasta)]));
-    const sueltas = [...new Set(M.filter((l) => String(l.fecha ?? '').startsWith(String(ej)) && String(l.digitos ?? '').startsWith('472') && !Object.values(LADOS).some((L) => L.es(String(l.digitos)))).map((l) => l.digitos))];
-    // líneas del soportado con cuota que no entran en ninguna cuenta 472: se avisa para que no se pierdan
+    // líneas del libro con cuota que no entran en ninguna cuenta, y subcuentas 472 / 477 que no se comparan: se avisa para que no se pierdan
+    const rep = E.lado === '477', grupos = rep ? ['477'] : ['4720', '4722', '47221'], raiz = rep ? '477' : '472';
+    const sueltas = [...new Set(M.filter((l) => String(l.fecha ?? '').startsWith(String(ej)) && String(l.digitos ?? '').startsWith(raiz) && !Object.values(LADOS).some((L) => L.es(String(l.digitos)))).map((l) => l.digitos))];
     const rgFuera = new Map();
-    for (const l of R) { const c = String(l.codigo ?? ''), f = String(l.fecha ?? ''); if (f >= rg.desde && f <= rg.hasta && Math.abs(+l.cuota || 0) > 0.004 && !RETENCION.test(c) && !['4720', '4722', '47221'].some((x) => LADOS[x].cod(c))) { const v = rgFuera.get(c) ?? rgFuera.set(c, [0, 0]).get(c); v[0]++; v[1] = r2(v[1] + +l.cuota); } }
+    for (const l of (rep ? F : R)) { const c = String(l.codigo ?? ''), f = String(l.fecha ?? ''); if (f >= rg.desde && f <= rg.hasta && Math.abs(+l.cuota || 0) > 0.004 && !RETENCION.test(c) && !grupos.some((x) => LADOS[x].cod(c))) { const v = rgFuera.get(c) ?? rgFuera.set(c, [0, 0]).get(c); v[0]++; v[1] = r2(v[1] + +l.cuota); } }
     const fuera = [...rgFuera].map(([c, [q, s]]) => `${c || '(sin código)'}: ${q} línea(s), cuota ${num(s)}`);
     const k = E.lado, L = LADOS[k], X = D[k], e = empresa(), n = L.corto;
     E.ult = { X, k, e, ej };
-    const vis = E.todos ? X.filas : X.filas.filter((f) => !f.est.startsWith('ok'));
+    const vis = E.todos ? X.filas : X.filas.filter((f) => f.est !== 'ok');
     const tarjeta = (c) => {
       const x = D[c], cuadra = x.apuntes && Math.abs(x.tot.dif) <= MARGEN && !x.est.dif.n && !x.est.libro.n && !x.est.cta.n;
       return `<button class="small${c === k ? ' primary' : ''}" data-civa="lado" data-v="${c}">${LADOS[c].corto} · ${LADOS[c].nom} ${!x.apuntes && !x.filas.length ? '⚪' : cuadra ? '🟢' : '🔴'}</button>`;
@@ -109,9 +110,9 @@ export function crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo,
     return `<section class="dsec"><h3>Conciliación cuentas 472 / 477 con los libros de IVA · ${esc(e.nombre)}</h3>
       <p class="dash-s" style="font-size:.8rem">Del ${fecha(rg.desde)} al ${fecha(rg.hasta)} (ejercicio y periodo elegidos arriba). Se compara, por número de asiento, la cuota del libro con el importe contabilizado en la cuenta. Las retenciones del libro no cuentan; las liquidaciones del IVA y los asientos de apertura se apartan.</p>
       <p>${['4720', '4722', '47221', '477'].map(tarjeta).join(' ')}</p>
-      <p class="hint">Códigos del libro que se comparan con la ${n}: ${{ 4720: COD_4720.join(', '), 4722: COD_4722.join(', '), 47221: 'los de DUA de importación', 477: 'todos los del repercutido, con las autorrepercusiones' }[k]}.</p>
-      ${sueltas.length ? `<p class="aviso-cierre">⚠ Hay apuntes en otras subcuentas 472 que no se comparan: ${esc(sueltas.join(', '))}</p>` : ''}
-      ${fuera.length && k !== '477' ? `<p class="aviso-cierre">⚠ Líneas del soportado con cuota que no se comparan con ninguna cuenta 472: ${esc(fuera.join(' · '))}</p>` : ''}
+      <p class="hint">Códigos del libro que se comparan con la ${n}: ${{ 4720: COD_4720.join(', '), 4722: COD_4722.join(', '), 47221: COD_47221.join(', '), 477: COD_4770.join(', ') }[k]}.</p>
+      ${sueltas.length ? `<p class="aviso-cierre">⚠ Hay apuntes en otras subcuentas ${raiz} que no se comparan: ${esc(sueltas.join(', '))}</p>` : ''}
+      ${fuera.length ? `<p class="aviso-cierre">⚠ Líneas del ${rep ? 'repercutido' : 'soportado'} con cuota que no se comparan con ninguna cuenta ${raiz}: ${esc(fuera.join(' · '))}</p>` : ''}
       ${aviso ? `<p class="aviso-cierre">⚠ ${esc(aviso)}</p>` : ''}
       <div class="wrap"><table class="tabla"><thead><tr><th>Situación</th><th>Asientos</th><th>Cuota ${L.nomLibro.toLowerCase()}</th><th>Cuenta ${n}</th><th>Diferencia (cuenta − libro)</th></tr></thead><tbody>
       ${fila('🟢 Cuadran', X.est.ok.n, num(X.est.ok.cuota), num(X.est.ok.imp), X.est.ok.dif)}
@@ -123,7 +124,7 @@ export function crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo,
       <section class="dsec"><h3>${E.todos ? 'Todos los asientos' : 'Asientos que no cuadran'} (${vis.length})</h3>
       <p><label><input type="checkbox" data-civa="todos"${E.todos ? ' checked' : ''}> Ver también los que cuadran</label> <button class="small" data-civa="excel"${X.filas.length ? '' : ' disabled'}>⬇ Descargar Excel</button></p>
       <div class="wrap"><table class="tabla"><thead><tr><th>Fecha</th><th>Asiento</th><th>Factura</th><th>Nombre / concepto</th><th>Código</th><th>Cuenta</th><th>Cuota libro</th><th>Contabilizado</th><th>Diferencia</th><th>Situación</th></tr></thead><tbody>
-      ${vis.slice(0, E.mas).map((f) => `<tr><td>${fecha(f.fecha)}</td><td>${esc(f.asiento)}</td><td>${esc(f.facturas)}</td><td>${esc(f.nombre)}</td><td>${esc(f.codigos)}</td><td>${esc(f.cuentas)}</td><td class="num">${f.est === 'cta' ? '-' : num(f.cuota)}</td><td class="num">${f.est === 'libro' ? '-' : num(f.imp)}</td><td class="num${f.est.startsWith('ok') ? '' : ' dif-ko'}">${num(f.dif)}</td><td>${esc(sit(f))}</td></tr>`).join('') || '<tr><td colspan="10" class="vacio">Nada que mostrar</td></tr>'}</tbody></table></div>
+      ${vis.slice(0, E.mas).map((f) => `<tr><td>${fecha(f.fecha)}</td><td>${esc(f.asiento)}</td><td>${esc(f.facturas)}</td><td>${esc(f.nombre)}</td><td>${esc(f.codigos)}</td><td>${esc(f.cuentas)}</td><td class="num">${f.est === 'cta' ? '-' : num(f.cuota)}</td><td class="num">${f.est === 'libro' ? '-' : num(f.imp)}</td><td class="num${f.est === 'ok' ? '' : ' dif-ko'}">${num(f.dif)}</td><td>${esc(sit(f))}</td></tr>`).join('') || '<tr><td colspan="10" class="vacio">Nada que mostrar</td></tr>'}</tbody></table></div>
       ${vis.length > E.mas ? `<button class="small" data-civa="mas">Ver más (${E.mas} de ${vis.length})</button>` : ''}</section>`;
   }
 
