@@ -1,6 +1,6 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=600';
 import { sinFrecuencias } from './tipos.js?v=618';
-import { crearModulos } from './modulos.js?v=630';
+import { crearModulos } from './modulos.js?v=632';
 
 const limpiarCache = () => window.cliente?.olvidar(); // borra la copia local de las bases
 // Restos de las cachés de la versión anterior
@@ -194,7 +194,7 @@ const GRUPOS = [
   ['3.- INFORMACIÓN EMPRESA', ['asi', 'rev', 'chk', 'opemp', 'ficha'], 'emp', 'Entrada de apuntes, archivos cargados, checking de lo declarado y opciones de las empresas.'],
   ['4.- MODELOS TRIBUTARIOS', ['mod111', 'mod115', 'mod123', 'mod200', 'mod202', 'mod303', 'mod349', 'mod347', 'mod583', 'mod592', 'moda22', 'mod180', 'mod190', 'mod193', 'mod232', 'mod390', 'mod390c','modintra'],
     'aeat', 'Retenciones, IVA, sociedades, Intrastat y el resto de modelos.'],
-  ['5.- CUENTAS CONTABLES', ['c4650','c4700', 'c4709', 'c473001', 'c473002', 'c473003', 'c473004', 'c473000', 'c4730', 'c4745', 'c4750', 'c475010', 'c47511', 'c47512', 'c47513', 'c47514', 'c4752', 'c4760', 'c6400', 'c6420', 'c6310'], 'pgc', 'Extracto y resumen por periodo de cada cuenta: 465, 47x, 631, 640 y 642.'],
+  ['5.- CUENTAS CONTABLES', ['c4650','c4700', 'c4709', 'c472000', 'c472200', 'c472201', 'c477000', 'civa', 'c473001', 'c473002', 'c473003', 'c473004', 'c473000', 'c4730', 'c4745', 'c4750', 'c475010', 'c47511', 'c47512', 'c47513', 'c47514', 'c4752', 'c4760', 'c6400', 'c6420', 'c6310'], 'pgc', 'Extracto y resumen por periodo de cada cuenta: 465, 47x, 631, 640 y 642.'],
   ['6.- SII – SUMINISTRO INMEDIATO INFORMACIÓN', ['siie', 'siir', 'concsiie', 'concsiir', 'fe', 'fr', 'siiplazo'], 'sii', 'Facturas emitidas y recibidas frente al SII de la AEAT.'],
   ['7.- ESTADOS FINANCIEROS', ['ca', 'bss', 'bsit', 'pyg', 'tef'], 'ef', 'Cuentas anuales, balance de sumas y saldos, balance de situación, pérdidas y ganancias y tipo efectivo.'],
   ['8.- CONCILIACIONES FISCALES', ['au111', 'au115', 'au123', 'au303', 'ivadif', 'c349i', 'c202', 'c200', 'c592', 'c583', 'c232', 'cruce', 'c631', 'cva', 'conc', 'adif', 'cis', 'concall', 'explic'], 'conc', 'Conciliaciones de los modelos y de las cuentas con los impuestos, retenciones y cálculo del Impuesto sobre Sociedades.'],
@@ -206,7 +206,7 @@ const GRUPOS = [
   ['ASISTENTE', ['cierre', 'exped', 'notif', 'reqres', 'vies', 'camblib', 'plazoded', 'devol', 'espejo', 'reglas'], 'asis', 'Cierre y expediente, notificaciones y requerimientos, controles de IVA, espejo del grupo y reglas aprendidas.'],
 ];
 // Pestañas de conciliación: su botón de imprimir saca el resumen en A4 apaisado, ajustado a una hoja
-const CONC_TABS = new Set(['au111', 'au115', 'au123', 'au303', 'ivadif', 'c349i', 'c202', 'c200', 'c592', 'c583', 'c232', 'cruce', 'c631', 'chklib', 'cva', 'conc', 'rsop', 'adif', 'cis', 'concall', 'certret', 'concsiie', 'concsiir', 'cssoc']);
+const CONC_TABS = new Set(['au111', 'au115', 'au123', 'au303', 'ivadif', 'c349i', 'c202', 'c200', 'c592', 'c583', 'c232', 'cruce', 'c631', 'chklib', 'cva', 'conc', 'rsop', 'adif', 'cis', 'concall', 'civa', 'certret', 'concsiie', 'concsiir', 'cssoc']);
 const TABS = {
   calf: ['Calendario Fiscal', 'Plazos y domiciliaciones', () => vistaObligaciones()],
   chkf: ['Checking Fiscal', 'Obligaciones, plazos y límites', () => vistaObligaciones({ area: 'fiscal' })],

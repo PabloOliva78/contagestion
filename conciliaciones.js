@@ -149,7 +149,7 @@ export function crearConciliaciones(c) {
   const CONC_DEF = { c4650: 'PAGO NOMINAS', c4700: 'MODELO 303 IVA A COMPENSAR', c4709: 'MODELO 200 IMPUESTO SOBRE SOCIEDADES A DEVOLVER', c4730: 'MODELO 202 PAGO A CUENTA IMPUESTO SOBRE SOCIEDADES',
     c4750: 'MODELO 303 IVA A INGRESAR', c47511: 'MODELO 111 RETENCIONES RDTOS DEL TRABAJO Y ACTIV. ECONOMICAS', c47512: 'MODELO 115 RETENCIONES ALQUILERES', c47513: 'MODELO 115 RETENCIONES DEL CAPITAL INMOBILIARIO',
     c47514: 'MODELO 123 RETENCIONES DEL CAPITAL MOBILIARIO', c4752: 'MODELO 200 IMPUESTO SOBRE SOCIEDADES A INGRESAR', c4760: 'SEGURIDAD SOCIAL MES EN CURSO' };
-  const concSinImp = (k) => /^(c4650|c47300[0-4]|c4745|c475010|c6310|c6400|c6420)$/.test(k);
+  const concSinImp = (k) => /^(c4650|c47300[0-4]|c4745|c475010|c472000|c472200|c472201|c477000|c6310|c6400|c6420)$/.test(k);
   function rangoConc(per) {
     const ej = ejNum(), p = per ?? S.periodo ?? '';
     let m0 = 1, m1 = 12, txt = 'Todo el ejercicio';
@@ -201,7 +201,7 @@ export function crearConciliaciones(c) {
         const ps = [['1P', 4], ['2P', 10], ['3P', 12]].filter(([, m]) => R.m1 >= m).map(([p]) => pv(R.ej, '202', p, 'res'));
         imp = ps.length && ps.some((v) => v !== null) ? r2(ps.reduce((s, v) => s + (v || 0), 0)) : (ps.length ? null : 0);
       } else { const x = impuestoCuenta(k, R.ej, R.m1); if (x && x.v !== null) imp = x.lado === 'H' ? r2(-x.v) : r2(x.v); }
-      const ctaStd = C.cta.split('.')[0] + String(C.cta.split('.')[1] || '').padStart(5, '0'); // 4752.01 → 475200001, aunque no tenga movimientos
+      const ctaStd = C.cta.includes('.') ? C.cta.split('.')[0] + String(C.cta.split('.')[1] || '').padStart(5, '0') : C.cta; // 4752.01 → 475200001, aunque no tenga movimientos
       const modelo = tiene47513() && k === 'c47511' ? 'MODELO 111 RETENCIONES RDTOS DEL TRABAJO' : tiene47513() && k === 'c47512' ?'MODELO 111 RETENCIONES ACTIV. ECONOMICAS' : CONC_DEF[k] || '';
       return { k, hoja: `ExCta${C.cta}`, cuenta: subc || ctaStd, nombre: C.desc, saldo, modelo, imp, dif: r2(saldo - (imp || 0)) };
     });

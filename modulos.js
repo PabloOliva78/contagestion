@@ -10,6 +10,7 @@ import { crearModelos } from './modelos.js?v=624';
 import { crearModelos2 } from './modelos2.js?v=13';
 import { crearModelos3 } from './modelos3.js?v=6';
 import { crearCierre } from './cierre.js?v=630';
+import { crearIvaCuentas } from './iva-cuentas.js?v=632';
 import { crearExpediente } from './expediente.js?v=1';
 import { crearRequerim } from './requerim.js?v=1';
 import { crearEspejo } from './espejo.js?v=624';
@@ -33,7 +34,7 @@ import { crearQuitarExcel } from './quitar-excel.js?v=622';
 import { crearVencimientos } from './vencimientos.js?v=612';
 import { abrirD365, precalentarD365, listarLibrosD365, bajarLibroD365 } from './d365.js?v=8';
 import { leer200 } from './pdf200.js?v=1';
-import { crearConciliaciones } from './conciliaciones.js?v=628';
+import { crearConciliaciones } from './conciliaciones.js?v=632';
 import { crearEstados } from './estados.js?v=4';
 import { crearLeyIva } from './leyiva.js?v=609';
 import { crearReglFac } from './reglfac.js?v=609';
@@ -2851,6 +2852,15 @@ export function crearModulos(c) {
       cols: [['c', 'I', 'I - Impuesto Devengado'], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'DEV', 'DEV - Devoluciones de IS (cobradas ejercicio siguiente)', 'Y'],
         ['f', 'SE', 'Saldo del ejercicio (I + OD − OH − DEV)', (v) => v.I + v.OD - v.OH - v.DEV], ['a', 'SA', 'Saldo acumulado', 'SE'],
         ['x', 'M', 'Impuesto Presentado Mod. 200', 'man'], ['f', 'D', 'Diferencia (I − Impuesto Presentado)', (v) => (v.M === null ? null : v.I - v.M), true], ['a', 'AC', 'Acumulado diferencias', 'D']] },
+    c472000: { cta: '472000000', desc: 'H.P. IVA soportado nacional', tit: 'RESUMEN MENSUAL H.P. IVA SOPORTADO NACIONAL', per: 'mes',
+      tipo: (a, d, h, S) => (/^RS/.test(a) || (S && new RegExp(`^${S}-\\d{1,6}$`).test(a)) ? 'S' : d ? 'OD' : 'OH'), codes: ['OD', 'OH', 'S'],
+      cols: [['c', 'OD', 'OD - IVA soportado (debe)'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'S', '{S} - Liquidaciones IVA'], ['s', 'SC', 'Saldo Cuenta']] },
+    c472200: { cta: '472200000', desc: 'H.P. IVA soportado intracomunitario', tit: 'RESUMEN MENSUAL H.P. IVA SOPORTADO INTRACOMUNITARIO', per: 'mes',
+      tipo: (a, d, h, S) => (/^RS/.test(a) || (S && new RegExp(`^${S}-\\d{1,6}$`).test(a)) ? 'S' : d ? 'OD' : 'OH'), codes: ['OD', 'OH', 'S'],
+      cols: [['c', 'OD', 'OD - IVA soportado (debe)'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'S', '{S} - Liquidaciones IVA'], ['s', 'SC', 'Saldo Cuenta']] },
+    c472201: { cta: '472200001', desc: 'H.P. IVA soportado importaciones - DUAs', tit: 'RESUMEN MENSUAL H.P. IVA SOPORTADO IMPORTACIONES - DUAS', per: 'mes',
+      tipo: (a, d, h, S) => (/^RS/.test(a) || (S && new RegExp(`^${S}-\\d{1,6}$`).test(a)) ? 'S' : d ? 'OD' : 'OH'), codes: ['OD', 'OH', 'S'],
+      cols: [['c', 'OD', 'OD - IVA soportado (debe)'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'S', '{S} - Liquidaciones IVA'], ['s', 'SC', 'Saldo Cuenta']] },
     c4730: { cta: '4730.05', desc: 'H.P. reten. y pagos a cta - Pagos fraccionados IS (Mod. 202)', tit: 'RESUMEN POR PERIODO DE PAGO FRACCIONADO (1P / 2P / 3P) - MOD 202', per: 'p202',
       tipo: (a, d) => (P2(a, 'PM') ? 'PM' : P2(a, 'I') ? 'I' : d ? 'OD' : 'OH'), codes: ['PM', 'OD', 'OH', 'I'],
       cols: [['c', 'PM', 'PM - Pago Mod. 202'], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'I', 'I - Impto. Devengado'],
@@ -2887,6 +2897,9 @@ export function crearModulos(c) {
       cols: [['c', 'PS', 'PS - Pago Seguridad Social', 1], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'IT', 'IT - Rectificaciones IT'], ['c', 'CB', 'CB - Rectificaciones cursos Bonif.'], ['c', 'N', 'N - Seguridad Social Devengada'],
         ['f', 'SP', 'Saldo del periodo (PS + OD) − (OH + IT + CB + N)', (v) => (v.PS + v.OD) - (v.OH + v.IT + v.CB + v.N)], ['a', 'SC', 'Saldo acumulado', 'SP'],
         ['x', 'G', 'Seguridad Social Gestoría', 'nom:ssTot'], ['f', 'D', 'Diferencia (PS − Seguridad Social Gestoría)', (v) => (v.G === null ? null : v.PS - v.G), true], ['a', 'AC', 'Acumulado diferencias', 'D']] },
+    c477000: { cta: '477000000', desc: 'H.P. IVA repercutido nacional', tit: 'RESUMEN MENSUAL H.P. IVA REPERCUTIDO NACIONAL', per: 'mes',
+      tipo: (a, d, h, S) => (/^RS/.test(a) || (S && new RegExp(`^${S}-\\d{1,6}$`).test(a)) ? 'S' : d ? 'OD' : 'OH'), codes: ['OD', 'OH', 'S'],
+      cols: [['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - IVA repercutido (haber)'], ['c', 'S', '{S} - Liquidaciones IVA'], ['s', 'SC', 'Saldo Cuenta']] },
     c6400: { cta: '6400.01', desc: 'Sueldos y salarios', tit: 'RESUMEN SALARIOS - NÓMINAS', per: 'mes',
       tipo: (a, d) => { const p = a.split('-')[0]; return p === 'N' || p === 'RTB' ? 'N' : p === 'IT' ? 'IT' : p === 'OD' ? 'OD' : p === 'OH' ? 'OH' : p === 'C' || p[0] === 'I' ? 'C' : d ? 'OD' : 'OH'; }, codes: ['N', 'IT', 'OD', 'OH', 'C'],
       cols: [['c', 'N', 'N - Salarios Nóminas'], ['c', 'IT', 'IT - Bajas'], ['c', 'OD', 'OD - Otros Mov. Debe'], ['c', 'OH', 'OH - Otros Mov. Haber'], ['c', 'C', 'C - Cierre del Ejercicio'],
@@ -2952,7 +2965,8 @@ export function crearModulos(c) {
     if (cif === 'B18361329' || cif === 'B91428995') orden.splice(orden.indexOf('c4730'), 0, 'c473001', 'c473002');
     if (cif === 'B18765289') orden.splice(orden.indexOf('c4730') + 1, 0, 'c4745');
     if (RX_DIF.test(e?.nombre ?? '')) orden.splice(orden.indexOf('c4750') + 1, 0, 'c475010');
-    return Object.fromEntries(orden.map((k) => [k, CTAS_DIF[k] || CTAS_LYS[k] || CTAS_HER_RET[k] || (fer && CTAS_FERTINOVA[k]) || CTAS_BASE[k]]));
+    // las cuentas 472 / 477 son las de D365: Fertinova (Business Central) no las lleva
+    return Object.fromEntries(orden.filter((k) => !fer || !/^c47[27]\d{3}$/.test(k)).map((k) => [k, CTAS_DIF[k] || CTAS_LYS[k] || CTAS_HER_RET[k] || (fer && CTAS_FERTINOVA[k]) || CTAS_BASE[k]]));
   }
   const ctaDe = (k) => ctasEmpresa(empresa())[k] ?? TODAS_CTAS[k];
   // el número y el nombre de la pestaña son los de la empresa elegida (la misma pestaña puede ser otra subcuenta en otra empresa)
@@ -3060,7 +3074,7 @@ export function crearModulos(c) {
     const ctl = { n: movs.length, comp: si.length, exc: no.length, pend: movs.length - si.length - no.length, impComp, cobertura: tD + tH ? impComp / (tD + tH) : 0, saldoIni, tD, tH, neto: rr(tD - tH), saldoFin, balance: bal === undefined ? null : +bal };
     ctl.dif = rr(saldoFin - (ctl.balance || 0)); ctl.estado = Math.abs(ctl.dif) < 0.005 ? 'CUADRA' : 'REVISAR DIFERENCIA';
     // ---- resumen por periodo ----
-    const T = e?.tipo === 'PYME' && C.per === 'mes' && ['c4700', 'c4750', 'c47511', 'c47512', 'c47513', 'c47514'].includes(k) ? 'tri' : C.per, keys = new Set();
+    const T = e?.tipo === 'PYME' && C.per === 'mes' && ['c4700', 'c4750', 'c47511', 'c47512', 'c47513', 'c47514', 'c472000', 'c472200', 'c472201', 'c477000'].includes(k) ? 'tri' : C.per, keys = new Set();
     const shiftCodes = new Set(C.cols.filter((c) => c[0] === 'c' && c[3]).map((c) => c[1]));
     todos.forEach((l) => { const p = perDe(T, new Date(l.ms)); keys.add(p); if (shiftCodes.has(l._tipo)) keys.add(perAnterior(T, p)); });
     const extNom = C.cols.find((c) => c[0] === 'x' && String(c[3]).startsWith('nom:'));
@@ -5971,6 +5985,7 @@ export function crearModulos(c) {
   const obDelMes = (e, ej, mm) => obligaciones(e, ej, presIndex()).filter((o) => (o.mod === '583' ? 9 : o.mod === '200' ? 5 : o.mod === '232' ? 9 : colMes(o.per)) + 1 === +mm);
   const M11 = crearCierre({ db, S, esc, render, empOrden, obDelMes, estadoOb, hoyUtc, conciliar: conciliarSiiCompleta, rangoPeriodo, empresa });
   Object.assign(tabs, M11.tabs);
+  Object.assign(tabs, crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo, cargandoTxt, sinEmpresa }).tabs); // cuentas 472 / 477 frente a los libros de IVA (solo lee)
   // Expediente de cierre y aviso de plazos por correo: pestañas nuevas
   const MEXP = crearExpediente({ S, esc, render, empresa, obDelMes, estadoOb, hoyUtc, cierre: M11, resumenConc: M8.resumenPeriodo, resumenIntra: M4.intraResumen, tituloTab: (id) => tabs[id]?.[0] ?? id ?? '' });
   Object.assign(tabs, MEXP.tabs);
