@@ -3179,7 +3179,7 @@ export function crearModulos(c) {
     if (ctaFil.q) { const q = sinAc(ctaFil.q); movs = movs.filter((x) => sinAc(`${fdate(x.l.ms)} ${x.l.asiento} ${x.l.desc} ${x.l.debe} ${x.l.haber} ${x.tipo}`).includes(q)); }
     ctaVis = movs.map((x) => x.l.firma);
     const opts = (t) => C.codes.map((cc) => `<option value="${cc}"${t === cc ? ' selected' : ''}>${esc(cc === 'S' ? sigla : cc)}</option>`).join('');
-    const vis = movs.slice(0, ctaMas);
+    const vis = movs.slice(0, ['c472000', 'c472200', 'c472201', 'c477000'].includes(k) ? movs.length : ctaMas); // 4720.0, 4722.0, 4722.1 y 4770.0: todas las filas, sin «Ver más»
     ctaUlt = { fecha: movs.length ? fdate(movs[movs.length - 1].l.ms) : fdate(Date.now()), cuenta: D.subcuentas[0] || D.pref };
     // cada campo del extracto es editable (se guarda como corrección sobre el apunte original); los apuntes a mano también
     const cel = (x, campo, v, cls = '') => (ed ? `<td class="in ${cls}"><input class="${(x.l.editado ?? []).includes(campo) ? 'ed' : ''}" data-cta="ov" data-id="${esc(x.l.firma)}§${campo}" value="${esc(v)}"></td>` : `<td class="${cls}">${esc(v)}</td>`);
