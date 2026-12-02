@@ -5465,13 +5465,17 @@ export function crearModulos(c) {
     return f && cuenta && (debe || haber) ? { fecha: f, cuenta, asiento: String(l.asiento || '').trim(), desc: String(l.desc || '').trim(), debe, haber } : null;
   };
   // Registra las líneas válidas en la configuración de cuentas de la empresa; devuelve las que no valen (sin fecha, cuenta o importe)
+  const claveMay = (l) => `${l.cuenta}|${l.fecha}|${l.asiento}|${l.debe}|${l.haber}|${l.desc}#${l.n}`;
   async function asiRegistrar(lineas, origen) {
     if (!S.sel) return void alert('Elige primero la empresa en el desplegable de la izquierda.');
     const ok = [], mal = [];
     lineas.forEach((l) => { const v = asiValida(l); if (v) ok.push(v); else mal.push(l); });
     if (!ok.length) return void alert('Rellena la fecha (dd/mm/aaaa), la cuenta y un importe en debe o en haber.');
-    const lote = origen ? Date.now() : null;
-    await guardarCta((d) => { ok.forEach((v) => (d.lineas ??= []).push({ id: crypto.randomUUID(), ...v, ...(lote ? { lote, origen } : {}) })); });
+    const t0 = Date.now(), lote = origen ? t0 : null;
+    // van al mismo almacén que los extractos (pensado para decenas de miles de líneas); la configuración de la empresa se queda ligera
+    const nuevas = ok.map((v, i) => ({ n: `${t0}.${i}`, src: origen ? 'texto o imagen pegados' : 'a mano', ...v, digitos: String(v.cuenta).replace(/\D/g, ''), centro: '', tipoReg: '', manual: true, ...(lote ? { lote, origen } : {}) }));
+    try { await guardarGrande('may-mov', S.sel, nuevas, claveMay); } catch (e) { alert(`No se han podido guardar las líneas: ${e.message}`); return lineas; }
+    render();
     return mal;
   }
   async function asiRegUna() {
@@ -5487,8 +5491,28 @@ export function crearModulos(c) {
     render();
   }
   let asiLinAbierto = false, asiLinOyente = false; // «Líneas metidas a mano» va plegada; se recuerda si el usuario la abre
-  const asiQuitarLote = (lote) => confirm('¿Quitar todas las líneas de este lote de las cuentas contables?')
-    && guardarCta((d) => { d.lineas = (d.lineas ?? []).filter((x) => String(x.lote) !== String(lote)); });
+  async function asiQuitarLote(lote) {
+    if (!confirm('¿Quitar todas las líneas de este lote de las cuentas contables?')) return;
+    if ((ctaCfg().lineas ?? []).some((x) => String(x.lote) === String(lote))) await guardarCta((d) => { d.lineas = (d.lineas ?? []).filter((x) => String(x.lote) !== String(lote)); });
+    const M = grande('may-mov');
+    if (M && M.some((x) => String(x.lote) === String(lote))) await reemplazarGrande('may-mov', S.sel, M.filter((x) => String(x.lote) !== String(lote)));
+  }
+  // Pasa las líneas que hubiera en la configuración (versiones anteriores) al almacén grande: con decenas de miles la configuración se hacía lentísima
+  async function asiMigrar() {
+    const L = ctaCfg().lineas ?? [];
+    if (!S.sel || !L.length) return;
+    if (!confirm(`Se van a pasar ${L.length} líneas al almacén de extractos (más rápido). Antes se descargará una copia de seguridad en la carpeta de descargas. ¿Seguir?`)) return;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(L)], { type: 'application/json' })); a.download = `copia-lineas-a-mano-${empresa()?.siglas || 'empresa'}-${new Date().toISOString().slice(0, 10)}.json`; document.body.appendChild(a); a.click(); a.remove();
+    const nuevas = L.map((l, i) => ({ n: `m${i}-${l.id}`, src: l.origen ? 'texto o imagen pegados' : 'a mano', fecha: l.fecha, cuenta: l.cuenta, digitos: String(l.cuenta).replace(/\D/g, ''), debe: +l.debe || 0, haber: +l.haber || 0, asiento: l.asiento || '', desc: l.desc || '', centro: '', tipoReg: '', manual: true, ...(l.lote ? { lote: l.lote, origen: l.origen } : {}) }));
+    try { await guardarGrande('may-mov', S.sel, nuevas, claveMay); } catch (e) { alert(`No se ha podido pasar nada (las líneas siguen donde estaban): ${e.message}`); return; }
+    const nf = new Map(L.map((l, i) => [l.id, [nuevas[i].cuenta, nuevas[i].fecha, nuevas[i].asiento, nuevas[i].debe, nuevas[i].haber, nuevas[i].desc].join('|')]));
+    await guardarCta((d) => { // las marcas «comprobada» y los tipos puestos a esas líneas pasan a su nueva firma
+      for (const k of Object.keys(d.comp ?? {})) if (k.startsWith('m:') && nf.has(k.slice(2))) { d.comp[nf.get(k.slice(2))] = d.comp[k]; delete d.comp[k]; }
+      for (const k of Object.keys(d.clases ?? {})) { const i = k.indexOf('§m:'); if (i > 0 && nf.has(k.slice(i + 3))) { d.clases[`${k.slice(0, i)}§${nf.get(k.slice(i + 3))}`] = d.clases[k]; delete d.clases[k]; } }
+      d.lineas = [];
+    });
+    alert(`Hecho: ${L.length} líneas pasadas. La copia de seguridad está en Descargas.`);
+  }
 
   function vistaAsi() {
     if (!S.sel) return sinEmpresa;
@@ -5512,8 +5536,8 @@ export function crearModulos(c) {
       <textarea id="asiPegaTxt" rows="4" style="width:100%;margin-top:.5rem;font-size:.85rem" placeholder="…o pega aquí líneas de Excel, del ERP o de un PDF: fecha, asiento, cuenta, concepto, debe y haber (con o sin fila de cabecera)"></textarea>
       <div style="margin:.4rem 0"><button class="small" data-act="m-asipegatxt">Leer el texto</button> <span class="hint">Las líneas salen abajo para revisarlas antes de registrarlas.</span></div>
       ${asiOcr ? `<p class="hint"><b>${esc(asiOcr)}</b></p>` : ''}${prev}</section>` : '';
-    const todas = cfg.lineas ?? [], G = new Map();
-    if (!asiLinOyente) { asiLinOyente = true; document.addEventListener('toggle', (e) => { if (e.target?.dataset?.det === 'asilin') asiLinAbierto = e.target.open; }, true); }
+    const Mm = (peek('may-mov') ?? []).filter((l) => l.manual), todas = (cfg.lineas ?? []).concat(Mm), G = new Map();
+    if (!asiLinOyente) { asiLinOyente = true; document.addEventListener('toggle', (e) => { if (e.target?.dataset?.det === 'asilin' && e.target.open !== asiLinAbierto) { asiLinAbierto = e.target.open; render(); } }, true); }
     todas.filter((l) => l.lote).forEach((l) => {
       const g = G.get(l.lote) ?? G.set(l.lote, { k: l.lote, n: 0, d: 0, h: 0, cts: new Set(), f1: l.fecha, f2: l.fecha, o: l.origen || 'imagen' }).get(l.lote);
       g.n++; g.d += +l.debe || 0; g.h += +l.haber || 0; g.cts.add(l.cuenta); if (l.fecha < g.f1) g.f1 = l.fecha; if (l.fecha > g.f2) g.f2 = l.fecha;
@@ -5522,11 +5546,12 @@ export function crearModulos(c) {
       ${[...G.values()].sort((a, b) => b.k - a.k).map((g) => `<tr><td>${new Date(+g.k).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc(g.o)}</td><td class="c">${g.n}</td><td>${esc([...g.cts].slice(0, 4).join(', ') + (g.cts.size > 4 ? ' …' : ''))}</td>
         <td>${fdate(Date.parse(g.f1))}${g.f2 !== g.f1 ? ` a ${fdate(Date.parse(g.f2))}` : ''}</td><td class="num">${fnum(g.d)}</td><td class="num">${fnum(g.h)}</td><td>${ed ? `<button class="small danger" data-act="m-asilotedel" data-lote="${g.k}">✖ Quitar lote</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
       <p class="hint">Quitar un lote borra todas sus líneas de las cuentas contables de una vez.</p></section>` : '';
-    const A = [...todas].sort((a, b) => String(a.cuenta).localeCompare(String(b.cuenta)) || String(a.fecha).localeCompare(String(b.fecha)));
+    const A = asiLinAbierto ? todas.map((l) => (l.id ? l : { ...l, firma: [l.cuenta, l.fecha, l.asiento, l.debe, l.haber, l.desc].join('|') })).sort((a, b) => String(a.cuenta).localeCompare(String(b.cuenta)) || String(a.fecha).localeCompare(String(b.fecha))) : []; // solo se ordena al desplegar la lista
+    const migra = (cfg.lineas ?? []).length && ed ? `<section class="prs-card"><div class="prs-h">⚡ ${(cfg.lineas ?? []).length} líneas guardadas en la configuración</div><p class="hint">Así la página va muy lenta. Pásalas al almacén de extractos (se descarga antes una copia de seguridad).</p><button class="small" data-act="m-asimigrar">Pasarlas al almacén grande</button></section>` : '';
     const nq = Object.keys(cfg.quit ?? {}).length;
-    const lista = `<section class="prs-card"><details data-det="asilin"${asiLinAbierto ? ' open' : ''}><summary class="prs-h" style="cursor:pointer">Líneas metidas a mano · ${A.length} · pulsa para ver las líneas</summary>${A.length ? `<div class="wrap"><table class="tprs tnom" style="width:auto"><thead><tr><th>Cuenta</th><th>Fecha</th><th>Asiento</th><th>Concepto</th><th>Debe</th><th>Haber</th><th></th></tr></thead><tbody>
+    const lista = `<section class="prs-card"><details data-det="asilin"${asiLinAbierto ? ' open' : ''}><summary class="prs-h" style="cursor:pointer">Líneas metidas a mano · ${todas.length} · pulsa para ver las líneas</summary>${A.length ? `<div class="wrap"><table class="tprs tnom" style="width:auto"><thead><tr><th>Cuenta</th><th>Fecha</th><th>Asiento</th><th>Concepto</th><th>Debe</th><th>Haber</th><th></th></tr></thead><tbody>
       ${A.slice(0, 300).map((l) => `<tr><td>${esc(l.cuenta)}</td><td class="c">${fdate(Date.parse(l.fecha))}</td><td>${esc(l.asiento)}</td><td>${esc(l.desc)}</td><td class="num">${l.debe ? fnum(l.debe) : ''}</td><td class="num">${l.haber ? fnum(l.haber) : ''}</td>
-        <td>${ed ? `<button class="small" data-act="m-asiquit" data-id="${l.id}" title="Quitar esta línea">✖</button>` : ''}</td></tr>`).join('')}</tbody></table></div>${A.length > 300 ? `<p class="hint">Se muestran las 300 primeras de ${A.length}.</p>` : ''}` : '<p class="hint">Todavía no hay líneas metidas a mano en esta empresa.</p>'}</details>
+        <td>${ed ? `<button class="small" data-act="m-asiquit" data-id="${esc(l.firma ?? l.id)}" data-mm="${l.firma ? 1 : 0}" title="Quitar esta línea">✖</button>` : ''}</td></tr>`).join('')}</tbody></table></div>${A.length > 300 ? `<p class="hint">Se muestran las 300 primeras de ${A.length}.</p>` : ''}` : '<p class="hint">Todavía no hay líneas metidas a mano en esta empresa.</p>'}</details>
       ${nq && ed ? `<p class="hint">Hay ${nq} apunte(s) de los extractos quitados en las cuentas. <button class="small" data-act="m-asirest">Volver a poner todos los quitados</button></p>` : ''}</section>`;
     // Mitad derecha: un sitio por cada documentación que se deja en Excel o PDF y que la app reparte a su pestaña
     const zona = (kind, titulo, sub, acc, conLista = true) => conLista ? dz(kind, titulo, sub, acc)
@@ -5545,7 +5570,7 @@ export function crearModulos(c) {
     const docs = ed ? `<section class="prs-card"><div class="prs-h">Documentación en Excel o PDF</div>
       <p class="hint">Cada sitio manda el archivo a la pestaña que le corresponde, para la empresa y el ejercicio elegidos (si el archivo es de otra empresa, va a la suya y se avisa).</p>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:.7rem">${ZONAS.map(([t, f]) => `<div class="prs-card" style="margin:0"><div class="prs-h">${esc(t)}</div>${f()}</div>`).join('')}</div></section>` : '';
-    return `<div style="display:flex;gap:1rem;align-items:flex-start;flex-wrap:wrap"><div class="asi-globo" style="flex:1 1 520px;min-width:0">${form}${imagen}${lotes}${lista}</div><div class="asi-globo" style="flex:1 1 420px;min-width:0">${docs}</div></div>`;
+    return `<div style="display:flex;gap:1rem;align-items:flex-start;flex-wrap:wrap"><div class="asi-globo" style="flex:1 1 520px;min-width:0">${migra}${form}${imagen}${lotes}${lista}</div><div class="asi-globo" style="flex:1 1 420px;min-width:0">${docs}</div></div>`;
   }
 
   // ---- Archivos Documentación: todo lo que se ha dejado en la empresa y cuántas líneas se han leído de cada archivo ----
@@ -5707,7 +5732,8 @@ export function crearModulos(c) {
     'm-asipvaciar': () => { asiPrev = []; asiOcr = ''; asiCtl = null; render(); },
     'm-asipdel': (d) => { asiPrev.splice(+d.i, 1); render(); },
     'm-asipswap': (d) => { const l = asiPrev[+d.i]; if (l) [l.debe, l.haber] = [l.haber, l.debe]; render(); },
-    'm-asiquit': (d) => accionCta('quit', `m:${d.id}`, ''),
+    'm-asiquit': (d) => accionCta('quit', d.mm === '1' ? d.id : `m:${d.id}`, ''),
+    'm-asimigrar': () => asiMigrar(),
     'm-asilotedel': (d) => asiQuitarLote(d.lote),
     'm-asirest': () => guardarCta((d) => { delete d.quit; }),
     'm-chkhacer': () => hacerChk(),
@@ -5909,7 +5935,7 @@ export function crearModulos(c) {
   // Insignias del bloque 3
   badges.asi = () => {
     if (!S.sel) return { t: 'Por empresa' };
-    const n = (ctaCfg().lineas ?? []).length;
+    const n = (ctaCfg().lineas ?? []).length + (peek('may-mov') ?? []).filter((l) => l.manual).length;
     return n ? { t: `${n} líneas a mano`, c: 'verde' } : { t: 'Sin líneas' };
   };
   badges.rev = () => {
