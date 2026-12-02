@@ -2979,6 +2979,9 @@ export function crearModulos(c) {
   // configuración por empresa: cuenta elegida, tipo de cada asiento, comprobados, saldo del balance, importes a mano y ámbito
   const ctaCfgReg = () => S.registros.find((r) => r.tipo === 'ctacfg' && r.empresa_id === S.sel);
   const ctaCfg = () => ctaCfgReg()?.datos ?? {};
+  // Líneas metidas a mano ya preparadas (cuenta en dígitos, importes en número): se calculan UNA vez por cada versión de la configuración, no en cada pintado ni en cada cuenta (con decenas de miles de líneas era lo que ralentizaba)
+  const manualesCache = new WeakMap();
+  const manualesDe = (cfg) => { let m = manualesCache.get(cfg); if (!m) { m = (cfg.lineas ?? []).map((l) => ({ fecha: l.fecha, cuenta: l.cuenta, digitos: String(l.cuenta).replace(/\D/g, ''), debe: +l.debe || 0, haber: +l.haber || 0, asiento: l.asiento || '', desc: l.desc || '', firma: `m:${l.id}`, manual: true })); manualesCache.set(cfg, m); } return m; };
   // El cambio se ve AL MOMENTO (se aplica en memoria y se redibuja) y se guarda después, en segundo plano y de uno en uno; si hay varios seguidos
   // (p. ej. marcar «Sí» en varias líneas), el último guardado lleva todos. Ya no se recarga todo tras cada cambio.
   const ctaSucio = new Set();
@@ -2986,7 +2989,7 @@ export function crearModulos(c) {
     const emp = S.sel;
     let reg = ctaCfgReg();
     if (!reg) { reg = { id: crypto.randomUUID(), empresa_id: emp, tipo: 'ctacfg', ejercicio: null, datos: {}, _nuevo: true }; S.registros.push(reg); }
-    const datos = JSON.parse(JSON.stringify(reg.datos ?? {}));
+    const datos = {}; for (const [kk, v] of Object.entries(reg.datos ?? {})) datos[kk] = kk === 'lineas' && Array.isArray(v) ? v.slice() : JSON.parse(JSON.stringify(v)); // las líneas a mano (decenas de miles) no se copian una a una en cada cambio
     mut(datos); reg.datos = datos;
     ctaSucio.add(emp);
     render();
@@ -3059,7 +3062,7 @@ export function crearModulos(c) {
     const firma = (l) => [l.cuenta, l.fecha, l.asiento, l.debe, l.haber, l.desc].join('|');
     const quit = cfg.quit ?? {}, ovs = cfg.ov ?? {};
     const originales = M.map((l) => ({ ...l, firma: firma(l) })).filter((l) => !quit[l.firma]).map((l) => { const o = ovs[l.firma]; return o ? { ...l, ...o, digitos: l.digitos, editado: Object.keys(o) } : l; });
-    const manuales = (cfg.lineas ?? []).map((l) => ({ fecha: l.fecha, cuenta: l.cuenta, digitos: String(l.cuenta).replace(/\D/g, ''), debe: +l.debe || 0, haber: +l.haber || 0, asiento: l.asiento || '', desc: l.desc || '', firma: `m:${l.id}`, manual: true }));
+    const manuales = manualesDe(cfg);
     const todos = [...originales, ...manuales].filter((l) => casaCta(pref, l.digitos)).map((l) => ({ ...l, ms: Date.parse(l.fecha) }))
       .sort((a, b) => a.ms - b.ms || String(a.asiento).localeCompare(String(b.asiento)));
     todos.forEach((l) => { l._tipo = cfg.clases?.[`${k}§${l.firma}`] ?? C.tipo(String(l.asiento || '').trim().toUpperCase(), !!l.debe, !!l.haber, sigla); });
@@ -5986,7 +5989,7 @@ export function crearModulos(c) {
   const obDelMes = (e, ej, mm) => obligaciones(e, ej, presIndex()).filter((o) => (o.mod === '583' ? 9 : o.mod === '200' ? 5 : o.mod === '232' ? 9 : colMes(o.per)) + 1 === +mm);
   const M11 = crearCierre({ db, S, esc, render, empOrden, obDelMes, estadoOb, hoyUtc, conciliar: conciliarSiiCompleta, rangoPeriodo, empresa });
   Object.assign(tabs, M11.tabs);
-  Object.assign(tabs, crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo, cargandoTxt, sinEmpresa, manuales: () => (ctaCfg().lineas ?? []).map((l) => ({ fecha: l.fecha, cuenta: l.cuenta, digitos: String(l.cuenta).replace(/\D/g, ''), debe: +l.debe || 0, haber: +l.haber || 0, asiento: l.asiento || '', desc: l.desc || '' })) }).tabs); // cuentas 472 / 477 frente a los libros de IVA (solo lee)
+  Object.assign(tabs, crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo, cargandoTxt, sinEmpresa, manuales: () => manualesDe(ctaCfg()) }).tabs); // cuentas 472 / 477 frente a los libros de IVA (solo lee)
   // Expediente de cierre y aviso de plazos por correo: pestañas nuevas
   const MEXP = crearExpediente({ S, esc, render, empresa, obDelMes, estadoOb, hoyUtc, cierre: M11, resumenConc: M8.resumenPeriodo, resumenIntra: M4.intraResumen, tituloTab: (id) => tabs[id]?.[0] ?? id ?? '' });
   Object.assign(tabs, MEXP.tabs);
