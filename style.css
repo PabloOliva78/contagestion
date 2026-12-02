@@ -1660,7 +1660,7 @@ tr:hover > td > .exp-b, .exp-b.on { opacity: 1; }
 
 /* 390 · Meses y Trimestres: un globo por periodo (de la cabecera a la última fila) */
 .v390 .v390-t.globo{padding-bottom:10px}
-.v390 .v390-t.globo table td.hueco,.v390 .v390-t.globo table th.hueco{width:var(--hueco390,10px);min-width:var(--hueco390,10px);max-width:var(--hueco390,10px);padding:0;border:0;background:#fff}
+.v390 .v390-t.globo table td.hueco,.v390 .v390-t.globo table th.hueco{width:var(--hueco390,2px);min-width:var(--hueco390,2px);max-width:var(--hueco390,2px);padding:0;border:0;background:#fff}
 .v390 .v390-t.globo th.grp{padding:0;border:0;background:#fff}
 .v390 .v390-t.globo th.grp span{display:block;height:1.9rem;line-height:1.9rem;background:#0071e3;color:#fff;border-radius:14px 14px 0 0;text-transform:uppercase}
 .v390 .v390-t.globo th.grp.ano span{background:#0b4a99}
@@ -1685,7 +1685,7 @@ tr:hover > td > .exp-b, .exp-b.on { opacity: 1; }
 /* las columnas huecas entre globos no llevan ninguna linea */
 .v390 .v390-t.globo table tr td.hueco,.v390 .v390-t.globo table tr th.hueco{border:0 !important;background:#fff !important}
 /* 390 · Meses y Trimestres compactos: hueco fino, menos margen y Concepto estrecho para que todo entre en el ancho */
-.v390 .v390-t.globo.ancha table td.hueco,.v390 .v390-t.globo.ancha table th.hueco{width:var(--hueco390,3px);min-width:var(--hueco390,3px);max-width:var(--hueco390,3px)}
+.v390 .v390-t.globo.ancha table td.hueco,.v390 .v390-t.globo.ancha table th.hueco{width:var(--hueco390,2px);min-width:var(--hueco390,2px);max-width:var(--hueco390,2px)}
 .v390 .v390-t.globo.ancha table td:not(.hueco),.v390 .v390-t.globo.ancha table th:not(.hueco):not(.grp){padding-left:4px;padding-right:4px}
 .v390 .v390-t.globo.ancha table td.con{width:11rem;min-width:11rem;max-width:11rem;white-space:normal;line-height:1.2}
 .v390 .v390-t.globo.ancha table td.cod,.v390 .v390-t.globo.ancha table td.pct{white-space:nowrap}

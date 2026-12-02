@@ -122,7 +122,7 @@ export function crearModelos2(c) {
       .observe(document.body, { childList: true, subtree: true });
   }
   // separación entre globos (390 · 180 · 190 · 193): la elige el usuario con el deslizador y se recuerda en este navegador
-  const SEP_DEF = 3, SEP_K = 'hueco390';
+  const SEP_DEF = 2, SEP_K = 'hueco390';
   const sepGuardada = () => { try { const v = localStorage.getItem(SEP_K); return v === null ? null : Math.min(30, Math.max(0, +v || 0)); } catch { return null; } };
   let sep = sepGuardada();
   if (sep !== null) document.documentElement.style.setProperty('--hueco390', `${sep}px`);
