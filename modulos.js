@@ -10,7 +10,7 @@ import { crearModelos } from './modelos.js?v=624';
 import { crearModelos2 } from './modelos2.js?v=13';
 import { crearModelos3 } from './modelos3.js?v=6';
 import { crearCierre } from './cierre.js?v=630';
-import { crearIvaCuentas } from './iva-cuentas.js?v=634';
+import { crearIvaCuentas } from './iva-cuentas.js?v=641';
 import { crearExpediente } from './expediente.js?v=1';
 import { crearRequerim } from './requerim.js?v=1';
 import { crearEspejo } from './espejo.js?v=624';
@@ -5986,7 +5986,7 @@ export function crearModulos(c) {
   const obDelMes = (e, ej, mm) => obligaciones(e, ej, presIndex()).filter((o) => (o.mod === '583' ? 9 : o.mod === '200' ? 5 : o.mod === '232' ? 9 : colMes(o.per)) + 1 === +mm);
   const M11 = crearCierre({ db, S, esc, render, empOrden, obDelMes, estadoOb, hoyUtc, conciliar: conciliarSiiCompleta, rangoPeriodo, empresa });
   Object.assign(tabs, M11.tabs);
-  Object.assign(tabs, crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo, cargandoTxt, sinEmpresa }).tabs); // cuentas 472 / 477 frente a los libros de IVA (solo lee)
+  Object.assign(tabs, crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo, cargandoTxt, sinEmpresa, manuales: () => (ctaCfg().lineas ?? []).map((l) => ({ fecha: l.fecha, cuenta: l.cuenta, digitos: String(l.cuenta).replace(/\D/g, ''), debe: +l.debe || 0, haber: +l.haber || 0, asiento: l.asiento || '', desc: l.desc || '' })) }).tabs); // cuentas 472 / 477 frente a los libros de IVA (solo lee)
   // Expediente de cierre y aviso de plazos por correo: pestañas nuevas
   const MEXP = crearExpediente({ S, esc, render, empresa, obDelMes, estadoOb, hoyUtc, cierre: M11, resumenConc: M8.resumenPeriodo, resumenIntra: M4.intraResumen, tituloTab: (id) => tabs[id]?.[0] ?? id ?? '' });
   Object.assign(tabs, MEXP.tabs);

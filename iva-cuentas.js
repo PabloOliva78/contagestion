@@ -76,7 +76,7 @@ export function conciliarIva(lado, mayor, libro, ej, desde, hasta) {
     est: { ok: cuenta(['ok']), dif: cuenta(['dif']), libro: cuenta(['libro']), cta: cuenta(['cta']) } };
 }
 
-export function crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo, cargandoTxt, sinEmpresa }) {
+export function crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo, cargandoTxt, sinEmpresa, manuales }) {
   const E = { lado: '4720', todos: false, mas: 300, ult: null };
   const num = (v) => (Number(v) || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
   const fecha = (f) => String(f ?? '').split('-').reverse().join('/');
@@ -87,8 +87,9 @@ export function crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo,
   function vista() {
     if (!S.sel) return sinEmpresa;
     if (fer()) return '<p class="vacio">Esta conciliación no aplica a la empresa elegida.</p>';
-    const M = grande('may-mov'), R = grande('fact-R'), F = grande('fact-E');
-    if (!M || !R || !F) return cargandoTxt;
+    const M0 = grande('may-mov'), R = grande('fact-R'), F = grande('fact-E');
+    if (!M0 || !R || !F) return cargandoTxt;
+    const M = manuales ? M0.concat(manuales()) : M0; // también las líneas metidas a mano o desde imagen / texto pegado (Información empresa)
     const ej = Number(S.ejercicio), rg = rangoPeriodo(ej, S.periodo), lib = { 'fact-R': R, 'fact-E': F };
     const D = Object.fromEntries(Object.entries(LADOS).map(([k, L]) => [k, conciliarIva(k, M, lib[L.libro], ej, rg.desde, rg.hasta)]));
     // líneas del libro con cuota que no entran en ninguna cuenta, y subcuentas 472 / 477 que no se comparan: se avisa para que no se pierdan
