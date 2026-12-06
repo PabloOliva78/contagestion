@@ -3971,7 +3971,7 @@ export function crearModulos(c) {
         } catch { /* aún no hay carpeta «cuentas» */ }
       }
       // CSV de los libros registro del SII (subcarpeta «sii»: SII_<SIGLA>_<Emitidas|Recibidas>_<AAAA-MM>.csv, de la tarea «SII · libros registro»): se cargan en la empresa de la sigla (o del CIF), sin duplicar
-      const siiTxt = [];
+      const siiTxt = []; let siiSin = 0;
       if (carpetas.includes(d365H)) {
         try {
           const ds = await d365H.getDirectoryHandle('sii'), csvs = [];
@@ -3981,8 +3981,8 @@ export function crearModulos(c) {
             for (const [n, h] of csvs) {
               const mS = /^SII_([^_]+)_(Emitidas|Recibidas)_(\d{4})-(\d{2})\.csv$/i.exec(n);
               if (h.kind !== 'file' || !mS) continue;
-              const f = await h.getFile(), clave = `${n}|${f.lastModified}|${f.size}`;
-              if (!forzar && hecho.has(clave)) continue;
+              const f = await h.getFile(), huella = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer()))].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 20), clave = `SII|${n}|${huella}`;
+              if (!forzar && hecho.has(clave)) { siiSin++; continue; } // mismo contenido que la última carga: no hay facturas nuevas ni cambios
               if (soloPer && !soloPer.has(`${mS[3]}-${mS[4]}`)) continue; // solo los meses del periodo elegido
               const e = S.empresas.find((x) => String(x.siglas ?? '').toUpperCase() === mS[1].toUpperCase() || (x.cif && normNif(x.cif) === normNif(mS[1])));
               if (soloEmp && e?.id !== soloEmp) continue; // «Cargar en la app» de Ejecutar tareas: solo la empresa de la tarjeta
@@ -4018,7 +4018,7 @@ export function crearModulos(c) {
         } catch { /* aún no hay carpeta «sumas» */ }
       }
       d365Marca(hecho);
-      d365Msg = `${cargados ? `${cargados} archivo(s) de D365 cargados (${[...tocadas].map(empNombre).join(', ')})` : 'No hay libros nuevos de D365'}${cuentasTxt.length ? ` · Cuentas contables: ${cuentasTxt.join('; ')}` : ''}${intr.length ? ` · Intrastat: ${intr.join('; ')}` : ''}${siiTxt.length ? ` · SII: ${siiTxt.join('; ')}` : ''}${sumasTxt.length ? ` · Sumas y saldos: ${sumasTxt.join('; ')}` : ''}${omit.length ? ` · sin cargar: ${omit.slice(0, 4).join(', ')}` : ''}${cfgTxt}`;
+      d365Msg = `${cargados ? `${cargados} archivo(s) de D365 cargados (${[...tocadas].map(empNombre).join(', ')})` : 'No hay libros nuevos de D365'}${cuentasTxt.length ? ` · Cuentas contables: ${cuentasTxt.join('; ')}` : ''}${intr.length ? ` · Intrastat: ${intr.join('; ')}` : ''}${siiTxt.length ? ` · SII: ${siiTxt.join('; ')}` : ''}${siiSin ? ` · SII sin cambios (no se vuelve a cargar): ${siiSin} archivo(s)` : ''}${sumasTxt.length ? ` · Sumas y saldos: ${sumasTxt.join('; ')}` : ''}${omit.length ? ` · sin cargar: ${omit.slice(0, 4).join(', ')}` : ''}${cfgTxt}`;
       if (cargados || manual) { await cargar(); render(); }
     } finally { d365Ocupado = false; document.dispatchEvent(new CustomEvent('d365-recogido', { detail: { msg: d365Msg } })); }
   }
