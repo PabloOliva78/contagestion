@@ -3966,8 +3966,31 @@ export function crearModulos(c) {
           if (sinBorrar) cuentasTxt.push(`${sinBorrar} PDF sin borrar (falta permiso de escritura en la carpeta: pulsa «Recoger ahora» y elige «Editar archivos»)`);
         } catch { /* aún no hay carpeta «cuentas» */ }
       }
+      // CSV de los libros registro del SII (subcarpeta «sii»: SII_<SIGLA>_<Emitidas|Recibidas>_<AAAA-MM>.csv, de la tarea «SII · libros registro»): se cargan en la empresa de la sigla (o del CIF), sin duplicar
+      const siiTxt = [];
+      if (carpetas.includes(d365H)) {
+        try {
+          const ds = await d365H.getDirectoryHandle('sii'), csvs = [];
+          for await (const [n, h] of ds.entries()) csvs.push([n, h]);
+          lote = new Map(); const hechosS = [];
+          try {
+            for (const [n, h] of csvs) {
+              const mS = /^SII_([^_]+)_(Emitidas|Recibidas)_(\d{4})-(\d{2})\.csv$/i.exec(n);
+              if (h.kind !== 'file' || !mS) continue;
+              const f = await h.getFile(), clave = `${n}|${f.lastModified}|${f.size}`;
+              if (!forzar && hecho.has(clave)) continue;
+              if (soloPer && !soloPer.has(`${mS[3]}-${mS[4]}`)) continue; // solo los meses del periodo elegido
+              const e = S.empresas.find((x) => String(x.siglas ?? '').toUpperCase() === mS[1].toUpperCase() || (x.cif && normNif(x.cif) === normNif(mS[1])));
+              if (!e) { omit.push(`${n} (empresa ${mS[1]})`); continue; }
+              try { const r = await ingestaIVA(f, e.id); siiTxt.push(`${e.siglas || e.nombre} ${mS[2].toLowerCase()} ${mS[4]}/${mS[3]}: ${r.replace(/^\S+\s+[^:]+:\s*/, '')}`); hechosS.push(clave); cargados++; tocadas.add(e.id); } catch (err) { omit.push(`${n} (${err.message})`); }
+            }
+            const errs = await volcarLote();
+            if (errs.length) errs.forEach((q) => omit.push(`no se pudo guardar ${q}`)); else hechosS.forEach((c) => hecho.add(c));
+          } finally { lote = null; }
+        } catch { /* aún no hay carpeta «sii» */ }
+      }
       d365Marca(hecho);
-      d365Msg = `${cargados ? `${cargados} archivo(s) de D365 cargados (${[...tocadas].map(empNombre).join(', ')})` : 'No hay libros nuevos de D365'}${cuentasTxt.length ? ` · Cuentas contables: ${cuentasTxt.join('; ')}` : ''}${intr.length ? ` · Intrastat: ${intr.join('; ')}` : ''}${omit.length ? ` · sin cargar: ${omit.slice(0, 4).join(', ')}` : ''}${cfgTxt}`;
+      d365Msg = `${cargados ? `${cargados} archivo(s) de D365 cargados (${[...tocadas].map(empNombre).join(', ')})` : 'No hay libros nuevos de D365'}${cuentasTxt.length ? ` · Cuentas contables: ${cuentasTxt.join('; ')}` : ''}${intr.length ? ` · Intrastat: ${intr.join('; ')}` : ''}${siiTxt.length ? ` · SII: ${siiTxt.join('; ')}` : ''}${omit.length ? ` · sin cargar: ${omit.slice(0, 4).join(', ')}` : ''}${cfgTxt}`;
       if (cargados || manual) { await cargar(); render(); }
     } finally { d365Ocupado = false; document.dispatchEvent(new CustomEvent('d365-recogido', { detail: { msg: d365Msg } })); }
   }

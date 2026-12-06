@@ -13,7 +13,7 @@ export function crearLanzar({ S, esc, render }) {
     { id: 'sii', nombre: 'SII · libros registro', desc: 'Facturas emitidas y recibidas del periodo, de la Sede de la AEAT con el certificado de la empresa (solo consulta).', campos: ['mes'], mes: mesAnt },
     { id: 'intrastat', nombre: 'Intrastat', desc: 'Intrastat del mes, solo HER, ESP e HIS.', campos: ['mes'], mes: mesAnt, solo: (e) => CIF_INTRASTAT.has(String(e.cif).toUpperCase()) },
   ];
-  const E = { vals: {}, jobs: {}, error: '', timer: null, cargando: false, cargado: {} };
+  const E = { vals: {}, jobs: {}, error: '', timer: null, cargando: false, cargado: {}, aviso: {} };
   const val = (t, c) => E.vals[`${t.id}|${c}`] ?? t[c];
   const eleg = () => S.empresas.find((x) => x.id === S.sel);
 
@@ -53,7 +53,7 @@ export function crearLanzar({ S, esc, render }) {
     let estado = '<div class="dash-s">&nbsp;</div>', cls = '';
     if (j?.estado === 'cola') { estado = '<div class="dash-s">⏳ En cola…</div>'; cls = ' dash-amarillo'; }
     else if (j?.estado === 'en marcha') { estado = `<div class="dash-s">⏳ En marcha desde las ${fh(j.inicio)}…</div><div class="dash-s">${esc((j.salida.at(-1) ?? '').replace(/^\S+ \[\w+\] /, '').slice(0, 90))}</div>`; cls = ' dash-amarillo'; }
-    else if (j?.estado === 'hecho') { estado = `<div class="dash-s"><span class="d-ok">✓ Hecho a las ${fh(j.fin)}</span></div><div class="dash-s">${j.ficheros.length ? `${j.ficheros.length} archivo(s) en ${esc(j.carpeta)}` : 'Sin archivos nuevos (no había datos o ya estaba liquidado)'}</div>${j.ficheros.map((n) => `<div class="dash-s" style="font-size:.7rem">${esc(n)}</div>`).join('')}${t.id === 'sii' && j.ficheros.length ? '<div class="dash-s">Cárguelos en SII › Importar (arrastre los CSV desde esa carpeta).</div>' : ''}${j.ficheros.length && t.id !== 'sii' ? (E.cargado[`${e.id}|${t.id}|${j.id}`] ? '<button class="small" data-act="m-d365recoger" style="color:#1a7f37;font-weight:700;border-color:#1a7f37">✓ Cargado en la app</button>' : `<button class="small" data-act="m-d365recoger" data-lz-carga="${e.id}|${t.id}|${j.id}">${E.cargando ? 'Cargando…' : 'Cargar en la app (Recoger ahora)'}</button>`) : ''}`; cls = ' dash-verde'; }
+    else if (j?.estado === 'hecho') { estado = `<div class="dash-s"><span class="d-ok">✓ Hecho a las ${fh(j.fin)}</span></div><div class="dash-s">${j.ficheros.length ? `${j.ficheros.length} archivo(s) en ${esc(j.carpeta)}` : 'Sin archivos nuevos (no había datos o ya estaba liquidado)'}</div>${j.ficheros.map((n) => `<div class="dash-s" style="font-size:.7rem">${esc(n)}</div>`).join('')}${j.ficheros.length ? (E.cargado[`${e.id}|${t.id}|${j.id}`] ? '<button class="small" data-act="m-d365recoger" style="color:#1a7f37;font-weight:700;border-color:#1a7f37">✓ Cargado en la app</button>' : `<button class="small" data-act="m-d365recoger" data-lz-carga="${e.id}|${t.id}|${j.id}">${E.cargando ? 'Cargando…' : 'Cargar en la app (Recoger ahora)'}</button>`) + (E.aviso[`${e.id}|${t.id}|${j.id}`] ? `<div class="dash-s"><span class="${E.cargado[`${e.id}|${t.id}|${j.id}`] ? 'd-ok' : 'd-ko'}">${esc(E.aviso[`${e.id}|${t.id}|${j.id}`].msg)}</span></div>` : '') : ''}`; cls = ' dash-verde'; }
     else if (j?.estado === 'error') { estado = `<div class="dash-s"><span class="d-ko">✖ ${esc(j.motivo || 'No se pudo hacer')}</span></div>${(j.salida ?? []).slice(-3).map((l) => `<div class="dash-s" style="font-size:.7rem">${esc(l.slice(0, 140))}</div>`).join('')}`; cls = ' dash-rojo'; }
     return `<div class="dash-c${cls}" style="cursor:default"><div class="dash-t">${esc(t.nombre)}</div><div class="dash-s" style="white-space:normal">${esc(t.desc)}</div>${campos}${estado}
       <p style="margin:.4rem 0 0"><button class="small" data-lanzar="${t.id}"${vivo ? ' disabled' : ''}>${vivo ? 'En marcha…' : '▶ Ejecutar ahora'}</button></p></div>`;
@@ -71,7 +71,8 @@ export function crearLanzar({ S, esc, render }) {
   // al pulsar «Cargar en la app» se anota qué tarjeta es; cuando «Recoger ahora» termina bien (sin falta de permiso), el botón queda en verde y negrita
   let pulsado = '';
   document.addEventListener('click', (ev) => { const b = ev.target.closest?.('[data-lz-carga]'); if (b) { pulsado = b.dataset.lzCarga; E.cargando = true; } }, true);
-  document.addEventListener('d365-recogido', (ev) => { if (!pulsado) return; E.cargando = false; if (!/^(Sin permiso|Elige primero)/.test(ev.detail?.msg ?? '')) E.cargado[pulsado] = true; pulsado = ''; render(); });
+  document.addEventListener('d365-recogido', (ev) => { if (!pulsado) return; E.cargando = false; const msg = ev.detail?.msg ?? ''; if (!/^(Sin permiso|Elige primero)/.test(msg)) E.cargado[pulsado] = true; E.aviso[pulsado] = { msg: msg || 'Hecho' }; pulsado = ''; render(); });
   document.addEventListener('change', (ev) => { const i = ev.target.closest?.('[data-lz]'); if (i) E.vals[i.dataset.lz] = i.value; });
   return { tabs: { lanzar: ['Ejecutar tareas', 'Lanza ahora una tarea de D365 de la empresa elegida', vista, true] } };
 }
+
