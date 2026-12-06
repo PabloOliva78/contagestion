@@ -1,6 +1,6 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=600';
 import { sinFrecuencias } from './tipos.js?v=618';
-import { crearModulos } from './modulos.js?v=650';
+import { crearModulos } from './modulos.js?v=651';
 
 const limpiarCache = () => window.cliente?.olvidar(); // borra la copia local de las bases
 // Restos de las cachés de la versión anterior
@@ -9,7 +9,7 @@ import { activarRedimension, activarCajas, activarAlineacion, activarImprimir } 
 import { crearHistorial } from './historial.js?v=609';
 import { crearCopia } from './copia.js?v=611';
 import { crearTareas } from './tareas.js?v=609';
-import { crearLanzar } from './lanzar.js?v=5';
+import { crearLanzar } from './lanzar.js?v=6';
 import { crearExplicaciones } from './explicaciones.js?v=2';
 import { crearReglas } from './reglas.js?v=1';
 import { activarSubrayadoManual } from './subrayadoman.js?v=5';

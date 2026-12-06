@@ -3868,7 +3868,7 @@ export function crearModulos(c) {
     return undefined;
   }
   // manual = con un clic del usuario (puede pedir permiso); sin manual solo se lee si el navegador ya lo permite
-  async function d365Recoger(manual, forzar = false, soloPer = null) { // forzar: vuelve a leer también los archivos ya cargados
+  async function d365Recoger(manual, forzar = false, soloPer = null, soloEmp = null) { // forzar: vuelve a leer también los archivos ya cargados
     if (d365Ocupado) return;
     d365Ocupado = true;
     try {
@@ -3905,6 +3905,7 @@ export function crearModulos(c) {
           const sig = ((/^D365_([^_]+)_Intrastat/i.exec(n) || /(?:^|[_\s-])(HER|ESP|HIS)(?:[_\s.-]|$)/i.exec(n) || [])[1] || '').toUpperCase(), ym = (/(\d{4})-(\d{2})/.exec(n) || []).slice(1, 3).join('-');
           if (soloPer && ym && !soloPer.has(ym)) continue; // solo los meses del periodo elegido
           const e = S.empresas.find((x) => String(x.siglas ?? '').toUpperCase() === sig);
+          if (soloEmp && e?.id !== soloEmp) continue; // «Cargar en la app» de Ejecutar tareas: solo la empresa de la tarjeta
           if (!e) { omit.push(`${n} (Intrastat sin empresa: pon HER, ESP o HIS en el nombre)`); continue; }
           if (!M4.oblIntE(e)) { omit.push(`${n} (${e.siglas}: sin Intrastat)`); continue; }
           if (!(liqReg(e.id)?.datos ?? {}).auto && !manual) { omit.push(`${n} (automático desactivado)`); continue; }
@@ -3919,6 +3920,7 @@ export function crearModulos(c) {
         if (mN) { sig = mN[1].toUpperCase(); ym = `${mN[3]}-${mN[4]}`; } else { const R = await reconocerD365(f).catch(() => null); if (!R) { omit.push(`${n} (no reconocido)`); continue; } ({ sig, ym } = R); }
         if (soloPer && !soloPer.has(ym)) continue; // solo los meses del periodo elegido
         const e = S.empresas.find((x) => String(x.siglas ?? '').toUpperCase() === sig);
+        if (soloEmp && e?.id !== soloEmp) continue; // «Cargar en la app» de Ejecutar tareas: solo la empresa de la tarjeta
         if (!e) { omit.push(`${n} (empresa ${sig})`); continue; }
         const cfg = liqReg(e.id)?.datos ?? {};
         if (mN && !cfg.auto) { omit.push(`${n} (automático desactivado)`); continue; }
@@ -3950,6 +3952,7 @@ export function crearModulos(c) {
               const f = await h.getFile(), clave = `${n}|${f.lastModified}|${f.size}`;
               if (!forzar && hecho.has(clave) && !escribir) continue;
               const e = S.empresas.find((x) => String(x.siglas ?? '').toUpperCase() === mC[1].toUpperCase());
+              if (soloEmp && e?.id !== soloEmp) continue; // «Cargar en la app» de Ejecutar tareas: solo la empresa de la tarjeta
               if (!e) { omit.push(`${n} (empresa ${mC[1]})`); continue; }
               try {
                 const r = await ingestaMayor(f, e.id);
@@ -3981,6 +3984,7 @@ export function crearModulos(c) {
               if (!forzar && hecho.has(clave)) continue;
               if (soloPer && !soloPer.has(`${mS[3]}-${mS[4]}`)) continue; // solo los meses del periodo elegido
               const e = S.empresas.find((x) => String(x.siglas ?? '').toUpperCase() === mS[1].toUpperCase() || (x.cif && normNif(x.cif) === normNif(mS[1])));
+              if (soloEmp && e?.id !== soloEmp) continue; // «Cargar en la app» de Ejecutar tareas: solo la empresa de la tarjeta
               if (!e) { omit.push(`${n} (empresa ${mS[1]})`); continue; }
               try { const r = await ingestaIVA(f, e.id); siiTxt.push(`${e.siglas || e.nombre} ${mS[2].toLowerCase()} ${mS[4]}/${mS[3]}: ${r.replace(/^\S+\s+[^:]+:\s*/, '')}`); hechosS.push(clave); cargados++; tocadas.add(e.id); } catch (err) { omit.push(`${n} (${err.message})`); }
             }
@@ -5221,6 +5225,7 @@ export function crearModulos(c) {
       'm-ntsol': () => ntRehacer(d.id),
       'm-d365carpeta': () => d365Carpeta(d.c),
       'm-d365recoger': () => d365Recoger(true),
+      'm-d365recogerEmp': (d) => d365Recoger(true, false, null, d.emp), // solo los archivos de una empresa (botón de Ejecutar tareas)
       'm-d365releer': () => d365Recoger(true, true, new Set(siiMeses().map((mm) => `${S.ejercicio}-${mm}`))),
       'm-librosrev': () => revisarLibros(),
       'm-new': () => formReg(d.m),
