@@ -3983,7 +3983,7 @@ export function crearModulos(c) {
     const per = p ? (PERIODOS[p] ?? p) : 'Todo el ejercicio';
     const hay = (v) => v !== undefined && v !== null, g = (v) => (hay(v) && !Number.isNaN(v) ? fnum(v) : '—');
     const ok = (t = 'Cuadra') => `<span class="d-ok">✓ ${esc(t)}</span>`, ko = (t = 'Descuadre') => `<span class="d-ko">✖ ${esc(t)}</span>`, nd = (t = 'Sin datos') => `<span class="d-nd">• ${esc(t)}</span>`;
-    const tarjeta = (tab, tit, cuerpo) => `<div class="dash-c" data-ir="${tab}" title="Abrir ${esc(tit)}"><div class="dash-t">${esc(tit)}</div>${cuerpo}</div>`;
+    const tarjeta = (tab, tit, cuerpo, conc = false) => { const cl = /Sin presentar/.test(cuerpo) ? ' dash-rojo' : /d-ko/.test(cuerpo) ? (conc ? ' dash-rojo' : ' dash-amarillo') : /d-ok/.test(cuerpo) ? ' dash-verde' : ''; return `<div class="dash-c${cl}" data-ir="${tab}" title="Abrir ${esc(tit)}"><div class="dash-t">${esc(tit)}</div>${cuerpo}</div>`; };
     const pv = (m, col) => (p ? prsVal(ej, m, p, col) : undefined);
     // 1) impuestos del periodo: calculado desde los libros y lo presentado
     const calc = {};
@@ -4007,7 +4007,7 @@ export function crearModulos(c) {
     const pres = { 111: hay(pv('111', 'retN')) || hay(pv('111', 'retP')) ? rr((pv('111', 'retN') || 0) + (pv('111', 'retP') || 0)) : null, 115: pv('115', 'ret') ?? null,
       123: pv('123', 'ret') ?? null, 303: pv('303', 'liq') ?? null /* resultado de la liquidación (casilla 71), no el resultado IVA (46) */, 349: hay(pv('349', 'imp')) ? rr(pv('349', 'imp') - (Number(pv('349', 'rect')) || 0)) : null /* importe operaciones − importe rectificaciones */, 592: pv('592', 'res') ?? null, 583: null /* el 583 se guarda por 3T / 0A: se mira si está presentado, no su importe */ };
     // modelos obligatorios del periodo (los mismos que salen en Liquidaciones a presentar) y los que tienen datos
-    const obP = p ? obligaciones(e, ej, presIndex()).filter((o) => (en583Oct(o) ? enPeriodo(o, p) : o.per === p || (/^[1-4]T$/.test(p) && enPeriodo(o, p)))) : [];
+    const obP = p ? obligaciones(e, ej, presIndex()).filter((o) => (en583Oct(o) ? enPeriodo(o, p) : o.per === p || (/^[1-4]T$/.test(p) && enPeriodo(o, p)) || (o.mod === '202' && o.per === '3P' && (p === '11' || p === '4T')))) : []; // el 202 de 3P se presenta en diciembre, pero se cierra en noviembre: sale en el mes 11 y en el 4T
     const ii = M4.intraImportes(ej, meses.map(Number), E, R, true); // Intrastat cargado (bloque 4): expediciones e introducciones del periodo; null si no hay
     // Intrastat: solo cifras del propio Intrastat (el fichero cargado o lo presentado); si no hay ninguna, no se pone nada (nunca el 349 ni los libros)
     const pExp = meses.map((mm) => prsVal(ej, 'INT', mm, 'exp')), pInt = meses.map((mm) => prsVal(ej, 'INT', mm, 'int')), sumaP = (a) => rr(a.reduce((s, v) => s + (Number(v) || 0), 0));
@@ -4046,7 +4046,7 @@ export function crearModulos(c) {
           if (mal) dif = `<div class="dash-s">Diferencia mayor: ${g(ds.reduce((a, d) => (Math.abs(d) > Math.abs(a) ? d : a), 0))} €</div>`;
         } catch (err) { /* sin libros */ }
       }
-      conc.push(tarjeta('r' + m, 'Conciliación ' + m, `<div class="dash-s">${st}</div>${dif}`));
+      conc.push(tarjeta('r' + m, 'Conciliación ' + m, `<div class="dash-s">${st}</div>${dif}`, true));
     });
     { let st = nd(), det = '';
       try {
@@ -4061,7 +4061,7 @@ export function crearModulos(c) {
         });
         if (hayD) { st = mal.length ? ko() : ok(); det = mal.slice(0, 6).join('') + (mal.length > 6 ? '<div class="dash-s">…</div>' : ''); }
       } catch (err) { /* sin datos */ }
-      conc.push(tarjeta('concsiie', 'Conciliación 303 · SII', `<div class="dash-s">${st}</div>${det}`)); }
+      conc.push(tarjeta('concsiie', 'Conciliación 303 · SII', `<div class="dash-s">${st}</div>${det}`, true)); }
     { let st = nd(), det = '';
       try {
         const nm = meses.filter((mm) => nomMes(ej, mm));
@@ -4083,7 +4083,7 @@ export function crearModulos(c) {
           st = mal.length ? ko() : ok(); det = mal.join('');
         }
       } catch (err) { /* sin datos */ }
-      conc.push(tarjeta('cssoc', 'Conciliación Seguridad Social', `<div class="dash-s">${st}</div>${det}`)); }
+      conc.push(tarjeta('cssoc', 'Conciliación Seguridad Social', `<div class="dash-s">${st}</div>${det}`, true)); }
     const nMal = conc.filter((c) => c.includes('d-ko')).length;
     // 3) saldos de las cuentas que concilian impuestos, a fin del periodo
     const rg = rangoPeriodo(ej, p), corte = Date.parse(rg.hasta) + 864e5, m1 = +rg.hasta.slice(5, 7), fer = e?.cif === 'B18546614';
@@ -4114,9 +4114,7 @@ export function crearModulos(c) {
           const std = C.cta.split('.')[0] + String(C.cta.split('.')[1] || '').padStart(5, '0');
           return { k, cuenta: D.subcuentas[0] || std, nombre: C.desc, modelo: MOD[k], saldo, imp, dif: rr(saldo - (imp || 0)) };
         }).sort((a, b) => String(a.cuenta).replace(/\D/g, '').localeCompare(String(b.cuenta).replace(/\D/g, '')));
-        ctas = `<table class="dash-tab dash-sal"><thead><tr><th>Cuenta</th><th>Modelo</th><th>Saldo</th><th>Impuesto</th><th>Diferencia</th><th>Estado</th></tr></thead><tbody>${F.map((f) => `<tr data-ir="${f.k}">
-          <td>${esc(f.cuenta)} · ${esc(f.nombre)}</td><td class="gris">${esc(f.modelo)}</td><td class="n">${g(f.saldo)}</td><td class="n">${g(f.imp)}</td><td class="n"><b>${g(f.imp === null ? null : f.dif)}</b></td>
-          <td>${f.imp === null ? nd('Sin declaración') : Math.abs(f.dif) <= 1 ? ok() : ko()}</td></tr>`).join('')}</tbody></table>`;
+        ctas = `<div class="dash-g">${F.map((f) => tarjeta(f.k, `${f.cuenta} · ${f.nombre}`, `<div class="dash-v">${g(f.saldo)}</div><div class="dash-s">${f.imp === null ? 'Impuesto: –' : `Impuesto ${g(f.imp)}`}</div><div class="dash-s">${f.imp === null ? nd('Sin declaración') : Math.abs(f.dif) <= 1 ? ok() : ko(`Dif. ${g(f.dif)}`)}</div>`, true)).join('')}</div>`;
       } catch (err) { ctas = `<p class="hint">No se han podido calcular los saldos: ${esc(err.message)}</p>`; }
     }
     // 4) liquidaciones pendientes de presentar
@@ -4127,9 +4125,8 @@ export function crearModulos(c) {
       if (c) siiTxt.push(ok(`${n}: presentado (${c} registros)`)); else if (p) pend.push({ mod: n, per: `${p}/${ej}`, imp: null });
     });
     const liq = (p ? '' : '<p class="hint">Elige un mes o un trimestre en Periodo.</p>') + (siiTxt.length ? `<p class="dash-s">${siiTxt.join(' &nbsp; ')}</p>` : '')
-      + (pend.length ? `<table class="dash-tab"><thead><tr><th>Empresa</th><th>Modelo</th><th>Periodo</th><th>Importe</th></tr></thead><tbody>${pend.map((f) => `<tr data-ir="liq"><td class="nw">${esc(e.nombre)}</td>
-        <td class="c">${/^\d+$/.test(f.mod) ? 'Modelo ' + esc(f.mod) : esc(f.mod)}</td><td class="c">${esc(f.per)}</td><td class="n">${g(f.imp)}</td></tr>`).join('')}</tbody></table><p class="hint">${pend.length} liquidación(es) sin marcar como presentadas.</p>`
-        : `<p>${ok('Todas las liquidaciones del periodo están presentadas')}</p>`);
+      + (pend.length ? `<div class="dash-g">${pend.map((f) => tarjeta('liq', /^\d+$/.test(f.mod) ? 'Modelo ' + f.mod : f.mod, `<div class="dash-v">${g(f.imp)}</div><div class="dash-s">${esc(f.per)}</div><div class="dash-s">${nd('Sin presentar')}</div>`)).join('')}</div><p class="hint">${pend.length} liquidación(es) sin marcar como presentadas.</p>`
+        : `<div class="dash-g">${tarjeta('liq', 'Liquidaciones del periodo', `<div class="dash-v">✓</div><div class="dash-s">&nbsp;</div><div class="dash-s">${ok('Todas presentadas')}</div>`)}</div>`);
     const lq = meses.map((mm) => `${ej}-${mm}`), setL = new Set(S.registros.find((r) => r.tipo === 'liqiva' && r.empresa_id === S.sel)?.datos?.meses ?? []), liqHecha = !!p && lq.every((m) => setL.has(m));
     const cfgD = liqReg(S.sel)?.datos ?? {}, ultimos = (cfgD.meses ?? []).slice(-6);
     return `<div class="inicio"><section class="dsec"><h3>Libros de IVA · ${esc(e.nombre)}</h3><div class="d-fila">
