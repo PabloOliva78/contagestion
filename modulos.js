@@ -3969,7 +3969,7 @@ export function crearModulos(c) {
       d365Marca(hecho);
       d365Msg = `${cargados ? `${cargados} archivo(s) de D365 cargados (${[...tocadas].map(empNombre).join(', ')})` : 'No hay libros nuevos de D365'}${cuentasTxt.length ? ` · Cuentas contables: ${cuentasTxt.join('; ')}` : ''}${intr.length ? ` · Intrastat: ${intr.join('; ')}` : ''}${omit.length ? ` · sin cargar: ${omit.slice(0, 4).join(', ')}` : ''}${cfgTxt}`;
       if (cargados || manual) { await cargar(); render(); }
-    } finally { d365Ocupado = false; }
+    } finally { d365Ocupado = false; document.dispatchEvent(new CustomEvent('d365-recogido', { detail: { msg: d365Msg } })); }
   }
   // Intrastat es informativo (no se paga): expediciones = entregas de bienes (clave E del 349) e introducciones = adquisiciones de bienes (clave A), de los libros del periodo
   function intraDeLibros(E, R, ej, p) { const c = calcular349(E, R, ej, p), x = (k) => c.porClave.find((q) => q.clave === k)?.importe ?? 0; return { exp: x('E'), int: x('A') }; }
