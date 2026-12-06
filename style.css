@@ -1710,3 +1710,11 @@ body.letra-pathway, body.letra-pathway .layout, body.letra-pathway button, body.
 .wrap.alto table { overflow: visible !important; }
 .wrap.alto thead th { position: sticky !important; top: 0; z-index: 5; }
 @media print { .wrap.alto { max-height: none; overflow: visible; } .wrap.alto thead th { position: static !important; } }
+
+/* tarjetas de estado como las del Panel de programa-contabilidad (pestaña «Ejecutar tareas») */
+.dash-c.dash-verde { background: #EAF3DE; border: 1px solid #97C459; color: #27500A; }
+.dash-c.dash-verde .dash-t, .dash-c.dash-verde .dash-s, .dash-c.dash-verde .d-ok { color: #27500A; }
+.dash-c.dash-rojo { background: #FCEBEB; border: 1px solid #F09595; color: #791F1F; }
+.dash-c.dash-rojo .dash-t, .dash-c.dash-rojo .dash-s, .dash-c.dash-rojo .d-ko { color: #791F1F; }
+.dash-c.dash-amarillo { background: #FAEEDA; border: 1px solid #FAC775; color: #633806; }
+.dash-c.dash-amarillo .dash-t, .dash-c.dash-amarillo .dash-s { color: #633806; }

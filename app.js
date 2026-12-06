@@ -1,6 +1,6 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=600';
 import { sinFrecuencias } from './tipos.js?v=618';
-import { crearModulos } from './modulos.js?v=645';
+import { crearModulos } from './modulos.js?v=646';
 
 const limpiarCache = () => window.cliente?.olvidar(); // borra la copia local de las bases
 // Restos de las cachés de la versión anterior
@@ -9,6 +9,7 @@ import { activarRedimension, activarCajas, activarAlineacion, activarImprimir } 
 import { crearHistorial } from './historial.js?v=609';
 import { crearCopia } from './copia.js?v=611';
 import { crearTareas } from './tareas.js?v=609';
+import { crearLanzar } from './lanzar.js?v=1';
 import { crearExplicaciones } from './explicaciones.js?v=2';
 import { crearReglas } from './reglas.js?v=1';
 import { activarSubrayadoManual } from './subrayadoman.js?v=5';
@@ -200,7 +201,7 @@ const GRUPOS = [
   ['8.- CONCILIACIONES FISCALES', ['au111', 'au115', 'au123', 'au303', 'ivadif', 'civa', 'c349i', 'c202', 'c200', 'c592', 'c583', 'c232', 'cruce', 'c631', 'cva', 'conc', 'adif', 'cis', 'concall', 'explic'], 'conc', 'Conciliaciones de los modelos y de las cuentas con los impuestos, retenciones y cálculo del Impuesto sobre Sociedades.'],
   ['9.- INFORMACIÓN SEGURIDAD SOCIAL', ['nom', 'nommes', 'cssoc', 'cnom', 'ssobl'], 'tgss', 'Nóminas, Seguridad Social y obligaciones laborales.'],
   ['10.- EXENCIONES Y LEYES', ['leyiva', 'leyrfac', 'leyexen', 'leyrev', 'leyfac', 'leyask'], 'ley', 'Ley 37/1992 del IVA y Reglamento de facturación: lo más importante, exenciones, revisión de las facturas emitidas y recibidas y consulta.'],
-  ['11.- ADMINISTRACIÓN', ['vistas', 'usuarios', 'envio', 'hist', 'copia', 'tareas', 'certret', 'chklib', 'lt'], 'adm', 'Usuarios, roles y acceso a las empresas, certificados de retenciones, errores en los libros y liquidaciones tributarias.'],
+  ['11.- ADMINISTRACIÓN', ['vistas', 'usuarios', 'envio', 'hist', 'copia', 'tareas', 'lanzar', 'certret', 'chklib', 'lt'], 'adm', 'Usuarios, roles y acceso a las empresas, certificados de retenciones, errores en los libros y liquidaciones tributarias.'],
   ['12.- PROVEEDORES', ['cli', 'prov', 'tprov'], 'prov', 'Listados de proveedores y clientes del ERP con su país, y seguimiento de las transacciones pendientes de proveedores.'],
   ['13.- CBAM', ['cbamimp', 'cbaminst', 'cbamemi', 'cbamedua', 'cbamcalc', 'cbamaut', 'cbaminf', 'cbamcal', 'cbamdoc'], 'cbam', 'Mecanismo de Ajuste en Frontera por Carbono: importaciones de los DUA, operadores e instalaciones, emisiones, certificados e informe trimestral.'],
   ['ASISTENTE', ['cierre', 'exped', 'notif', 'reqres', 'vies', 'camblib', 'plazoded', 'devol', 'espejo', 'reglas'], 'asis', 'Cierre y expediente, notificaciones y requerimientos, controles de IVA, espejo del grupo y reglas aprendidas.'],
@@ -952,6 +953,7 @@ const M = crearModulos({ db, S, esc, opts, openForm, fmt, render, cargar, eur, e
 Object.assign(TABS, M.tabs);
 Object.assign(TABS, crearCopia({ db, S, esc, render }).tabs); // Copia de seguridad (bloque 11): pestaña nueva, solo administradores
 Object.assign(TABS, crearTareas({ esc, render }).tabs); // Tareas programadas (bloque 11): pestaña nueva, solo administradores
+Object.assign(TABS, crearLanzar({ S, esc, render }).tabs); // Ejecutar tareas ahora (bloque 11): pestaña nueva, solo administradores
 // Explicaciones por línea (💬) en las conciliaciones y dossier PDF con todas ellas
 activarSubrayadoManual({ S, db }); // artículos de la ley en columnas y subrayado propio
 Object.assign(TABS, crearExplicaciones({ S, db, esc, render, root, TABS, conc: CONC_TABS, dossierTabs: () => [...GRUPOS.find((g) => g[0].startsWith('8.'))[1].filter((id) => id !== 'explic'), 'chklib', 'vies', 'camblib', 'plazoded', 'devol'], puede: puedeEditar, esAdmin }).tabs);
