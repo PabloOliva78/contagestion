@@ -276,19 +276,45 @@ export function leerLibroIVA(filas) {
   for (const f of filas.slice(h + 1)) {
     const factura = String(f?.[c.fa] ?? '').trim();
     if (!factura) continue;
-    const codigo = String(f[c.co] ?? '').trim();
+    const codigo = ALIAS_COD[String(f[c.co] ?? '').trim()] ?? String(f[c.co] ?? '').trim(); // erratas habituales al escribir el código
     tipos.push(String(f[c.tl] ?? ''));
     const fecha = fechaIso(f[c.fe]);
     out.push({ asiento: String(f[c.as] ?? ''), factura, fecha, ff: fechaIso(f[c.ff]) || fecha, nif: String(f[c.nif] ?? '').trim().toUpperCase(),
       nombre: String(f[c.nom] ?? '').trim(), base: numero(f[c.ba]), pct: numero(f[c.pc]), cuota: numero(f[c.cu]), codigo,
-      ...(c.tp >= 0 && String(f[c.tp] ?? '').trim() ? { tipoPais: String(f[c.tp]).trim() } : {}),
+      ...(c.tp >= 0 && String(f[c.tp] ?? '').trim() ? { tipoPais: String(f[c.tp]).trim() } : {}), _tl: String(f[c.tl] ?? ''),
       sentido: /^S\.UE\./.test(codigo) ? 'R' : /repercut/i.test(String(f[c.tl] ?? '')) || /^R\./.test(codigo) || /^S\.NC\.ISP\.A/.test(codigo) ? 'E' : 'R' }); // S.NC.ISP.A (ISP autorrepercutida) siempre va en el libro repercutido; las S.UE.* (adquisiciones intracomunitarias) siempre en el soportado, vengan en el archivo que vengan
   }
   // Si casi todo el archivo es del libro repercutido, TODO él es repercutido: sus líneas autorrepercutidas (S.NC.ISP.A, adquisiciones intracomunitarias…) vienen con tipo de libro «Impuestos soportados»
   // y se aceptan igualmente en este libro (no se descartan ni se pasan al soportado).
   const nRep = tipos.filter((t) => /repercut/i.test(t)).length, nSop = tipos.filter((t) => /soportad/i.test(t)).length;
   if (nRep + nSop > 0 && nRep / (nRep + nSop) >= 0.9) out.forEach((l) => { if (!/^S\.UE\./.test(l.codigo)) l.sentido = 'E'; });
+  reglasLibroIVA(out);
   return out.length ? out : null;
+}
+// Reglas del libro de IVA de D365 (las mismas que programa-contabilidad):
+//  · Autorrepercutidos (S.NC.ISP.A, R.ISP.NR/RD, R.UE.NR, R.UE.NR.SR, R.UE.RD, R.UE.RD.SR, R.UE.SR): siempre al libro repercutido, con el MISMO signo que su línea gemela del soportado
+//    (mismo asiento y factura y misma base) en base, cuota y %. R.UE y R.UE.S son ventas: no son autorrepercutidos.
+//  · I.ALQ / I.INT: con tipo de libro «repercutidos» son retenciones sufridas (se renombran R.I.ALQ / R.I.INT); con «soportados» van siempre al soportado, venga en el archivo que venga.
+//  · Cualquier otro código no se mueve ni se corrige: si no es del libro, lo avisa el control de libros.
+export const AUTOREPERCUTIDOS = new Set(['S.NC.ISP.A', 'R.ISP.NR', 'R.ISP.RD', 'R.UE.NR', 'R.UE.NR.SR', 'R.UE.RD', 'R.UE.RD.SR', 'R.UE.SR']);
+const ALIAS_COD = { 'I.DVE': 'I.DV.E', 'S.N.ISCP': 'S.NC.ISP', 'R.I.IALQ': 'R.I.ALQ' };
+export function reglasLibroIVA(out) {
+  const signo = (x) => (x < 0 ? -1 : 1), igual = (p, q) => Math.abs(Math.abs(p) - Math.abs(q)) < 0.015, gemelas = new Map();
+  for (const l of out) {
+    if (/^(I\.ALQ|I\.INT)$/.test(l.codigo)) {
+      if (/repercut/i.test(l._tl)) { l.codigo = 'R.' + l.codigo; l.sentido = 'E'; } else if (/soportad/i.test(l._tl)) l.sentido = 'R';
+    }
+    if (AUTOREPERCUTIDOS.has(l.codigo)) l.sentido = 'E';
+    else if (/^S\./.test(l.codigo)) { const k = l.asiento + '|' + l.factura; (gemelas.get(k) ?? gemelas.set(k, []).get(k)).push(l); }
+  }
+  for (const l of out) {
+    if (AUTOREPERCUTIDOS.has(l.codigo)) {
+      const g = (gemelas.get(l.asiento + '|' + l.factura) ?? []).find((x) => igual(x.base, l.base));
+      if (g) { const sc = g.cuota !== 0 ? signo(g.cuota) : signo(l.cuota); l.base = signo(g.base) * Math.abs(l.base); l.cuota = sc * Math.abs(l.cuota); l.pct = sc * Math.abs(l.pct); }
+    }
+    delete l._tl;
+  }
+  return out;
 }
 
 // ---------- Extracto contable (mayor): movimientos con fecha, cuenta, asiento, descripción, debe y haber ----------

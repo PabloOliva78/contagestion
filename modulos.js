@@ -2,7 +2,7 @@
 // Tres tipos de pestaña: lista de registros (tabla `registros`), ficha (`empresas.datos`)
 // y documental (huecos con fecha, referencia y archivo en Storage, bucket `documentos`).
 import { clasificar, nifDe, lineasPagina, leerCenso, leerActividades, leerObligaciones, leerSituacion,
-  leerRepresentantes, leerParticipes, leerLocal, leerXlsx, leerSYS, resumenSYS, leerSituacionCompleta, leerLibroIVA, leerLibroBC, completarNumeroMov, leerMayor, leerMayorPdf, prefijoAsiento, fundaeFilas, leerSII, conciliarSII, conciliarSiiCompleta, normFac, normNif, rangoPeriodo, MARGEN_SII, calcular303, siiVigente, periodoSii, calcularRet, calcular349, calcular349Ops, casillasPDF, cabeceraPresentado, valoresPresentado } from './lectores.js?v=637';
+  leerRepresentantes, leerParticipes, leerLocal, leerXlsx, leerSYS, resumenSYS, leerSituacionCompleta, leerLibroIVA, leerLibroBC, completarNumeroMov, leerMayor, leerMayorPdf, prefijoAsiento, fundaeFilas, leerSII, conciliarSII, conciliarSiiCompleta, normFac, normNif, rangoPeriodo, MARGEN_SII, calcular303, siiVigente, periodoSii, calcularRet, calcular349, calcular349Ops, casillasPDF, cabeceraPresentado, valoresPresentado, AUTOREPERCUTIDOS } from './lectores.js?v=655';
 
 import { CAB_SII } from './siicab.js?v=1';
 import { crearRegistral } from './registral.js?v=15';
@@ -1531,6 +1531,24 @@ export function crearModulos(c) {
   }
   function setFc(campo, valor) { fcLim = 300; if (campo === 'cod') fcCod = valor; else fcPais = valor; render(); }
 
+  // Los autorrepercutidos (R.UE.NR, R.ISP.NR, S.NC.ISP.A…) llevan el MISMO signo que su línea gemela del soportado (mismo asiento, factura y base) en base, cuota y %.
+  // El libro repercutido y el soportado se cargan por separado, así que se iguala aquí, con lo ya guardado de los dos; las líneas corregidas a mano no se tocan.
+  async function ajustarSignosAuto(empresaId) {
+    const { data: e, error: e1 } = await db.from('registros').select('id,datos').eq('empresa_id', empresaId).eq('tipo', 'fact-E').order('id').limit(1).maybeSingle(); if (e1) return 0;
+    const filasE = e?.datos?.filas ?? []; if (!filasE.some((l) => AUTOREPERCUTIDOS.has(l.codigo))) return 0;
+    const { data: r, error: e2 } = await db.from('registros').select('id,datos').eq('empresa_id', empresaId).eq('tipo', 'fact-R').order('id').limit(1).maybeSingle(); if (e2) return 0;
+    const gem = new Map(), sg = (v) => (v < 0 ? -1 : 1);
+    (r?.datos?.filas ?? []).filter((x) => /^S\./.test(x.codigo) && !AUTOREPERCUTIDOS.has(x.codigo)).forEach((x) => { const k = x.asiento + '|' + x.factura; (gem.get(k) ?? gem.set(k, []).get(k)).push(x); });
+    let n = 0;
+    const nuevas = filasE.map((l) => {
+      if (!AUTOREPERCUTIDOS.has(l.codigo) || l.ed) return l;
+      const g = (gem.get(l.asiento + '|' + l.factura) ?? []).find((x) => Math.abs(Math.abs(x.base) - Math.abs(l.base)) < 0.015); if (!g) return l;
+      const sc = g.cuota !== 0 ? sg(g.cuota) : sg(l.cuota), base = sg(g.base) * Math.abs(l.base), cuota = sc * Math.abs(l.cuota), pct = sc * Math.abs(l.pct);
+      if (base === l.base && cuota === l.cuota && pct === l.pct) return l;
+      n++; return { ...l, base, cuota, pct };
+    });
+    return n && (await reemplazarGrande('fact-E', empresaId, nuevas, e)) ? n : 0;
+  }
   // S.NC.ISP.A (ISP autorrepercutida) va siempre en el libro repercutido: lo que haya en el soportado se pasa (sin repetir lo que ya está)
   async function moverIspA(empresaId, filtro = () => true) {
     const { data: r, error: err1 } = await db.from('registros').select('id,datos').eq('empresa_id', empresaId).eq('tipo', 'fact-R').order('id').limit(1).maybeSingle(); if (err1) return 0; // si la lectura falla no se toca nada
@@ -1547,6 +1565,7 @@ export function crearModulos(c) {
   const fIsoL = (l) => { const s = String(l.fecha || l.ff || '').trim(), m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(s); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : s.slice(0, 10); };
   // Las S.UE.* (adquisiciones intracomunitarias) son del soportado: si alguna hubiera quedado en el repercutido (p. ej. por venir en el archivo del libro repercutido), vuelve al soportado
   async function moverSueA(empresaId, filtro = () => true) {
+    await ajustarSignosAuto(empresaId); // de paso, los autorrepercutidos toman el signo de su gemelo del soportado
     const { data: e, error: err3 } = await db.from('registros').select('id,datos').eq('empresa_id', empresaId).eq('tipo', 'fact-E').order('id').limit(1).maybeSingle(); if (err3) return 0; // si la lectura falla no se toca nada
     const filasE = e?.datos?.filas ?? [], sue = filasE.filter((l) => esSue(l) && filtro(l));
     if (!sue.length) return 0;
