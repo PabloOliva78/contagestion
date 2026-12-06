@@ -2767,7 +2767,7 @@ export function crearModulos(c) {
   }
 
   // Balance de sumas y saldos: guarda el archivo, las cuentas y rellena el saldo contable de las conciliaciones anuales
-  async function cargarSYS(files) {
+  async function cargarSYS(files, opc = {}) { // opc: { empId, ej, silencio } para cargarlo desde «Recoger ahora» sin preguntar ni avisar
     const informe = [];
     const porNombre = (name) => {
       const n = ` ${norm(name)} `;
@@ -2776,9 +2776,9 @@ export function crearModulos(c) {
     };
     for (const f of files) {
       try {
-        const e = porNombre(f.name) ?? empresa();
+        const e = (opc.empId && S.empresas.find((x) => x.id === opc.empId)) || (porNombre(f.name) ?? empresa());
         if (!e) { informe.push(`⚠ ${f.name}: elige la empresa (no la reconozco por el nombre)`); continue; }
-        const ej = parseInt((/\b(20\d\d)\b/.exec(f.name) || [])[1] ?? '', 10) || Number(S.ejercicio);
+        const ej = opc.ej || parseInt((/\b(20\d\d)\b/.exec(f.name) || [])[1] ?? '', 10) || Number(S.ejercicio);
         const cuentas = leerSYS(await filasExcel(f));
         if (!cuentas) { informe.push(`❔ ${f.name}: no parece un balance de sumas y saldos`); continue; }
         const nom = e.siglas || e.nombre;
@@ -2807,6 +2807,7 @@ export function crearModulos(c) {
         informe.push(`✔ ${nom} ${ej}: ${cuentas.length} cuentas · ${n} conciliaciones con su saldo contable`);
       } catch (err) { informe.push(`✖ ${f.name}: ${err.message}`); }
     }
+    if (opc.silencio) return informe;
     await cargar(); render();
     alert(informe.join('\n'));
   }
@@ -3993,8 +3994,31 @@ export function crearModulos(c) {
           } finally { lote = null; }
         } catch { /* aún no hay carpeta «sii» */ }
       }
+      // Sumas y saldos de D365 (subcarpeta «sumas»: D365_<SIGLA>_SumasSaldos_<AAAA>-<MM>.xlsx, de la tarea «Sumas y saldos», de enero al mes del nombre): pasan al balance de sumas y saldos del ejercicio
+      const sumasTxt = [];
+      if (carpetas.includes(d365H)) {
+        try {
+          const dsu = await d365H.getDirectoryHandle('sumas'), xs = [];
+          for await (const [n, h] of dsu.entries()) xs.push([n, h]);
+          xs.sort((p, q) => p[0].localeCompare(q[0])); // de menos a más mes: lo último que se carga es lo más reciente
+          for (const [n, h] of xs) {
+            const mU = /^D365_([^_]+)_SumasSaldos_(\d{4})-(\d{2})\.xlsx$/i.exec(n);
+            if (h.kind !== 'file' || !mU) continue;
+            const f = await h.getFile(), clave = `${n}|${f.lastModified}|${f.size}`;
+            if (!forzar && hecho.has(clave)) continue;
+            if (soloPer && !soloPer.has(`${mU[2]}-${mU[3]}`)) continue;
+            const e = S.empresas.find((x) => String(x.siglas ?? '').toUpperCase() === mU[1].toUpperCase());
+            if (soloEmp && e?.id !== soloEmp) continue;
+            if (!e) { omit.push(`${n} (empresa ${mU[1]})`); continue; }
+            try {
+              const inf = await cargarSYS([f], { empId: e.id, ej: Number(mU[2]), silencio: true }), bien = inf.find((x) => x.startsWith('✔'));
+              if (bien) { sumasTxt.push(`${e.siglas || e.nombre} hasta ${mU[3]}/${mU[2]}: ${bien.replace(/^✔\s*/, '')}`); hecho.add(clave); cargados++; tocadas.add(e.id); } else omit.push(`${n} (${inf[0] ?? 'no se pudo cargar'})`);
+            } catch (err) { omit.push(`${n} (${err.message})`); }
+          }
+        } catch { /* aún no hay carpeta «sumas» */ }
+      }
       d365Marca(hecho);
-      d365Msg = `${cargados ? `${cargados} archivo(s) de D365 cargados (${[...tocadas].map(empNombre).join(', ')})` : 'No hay libros nuevos de D365'}${cuentasTxt.length ? ` · Cuentas contables: ${cuentasTxt.join('; ')}` : ''}${intr.length ? ` · Intrastat: ${intr.join('; ')}` : ''}${siiTxt.length ? ` · SII: ${siiTxt.join('; ')}` : ''}${omit.length ? ` · sin cargar: ${omit.slice(0, 4).join(', ')}` : ''}${cfgTxt}`;
+      d365Msg = `${cargados ? `${cargados} archivo(s) de D365 cargados (${[...tocadas].map(empNombre).join(', ')})` : 'No hay libros nuevos de D365'}${cuentasTxt.length ? ` · Cuentas contables: ${cuentasTxt.join('; ')}` : ''}${intr.length ? ` · Intrastat: ${intr.join('; ')}` : ''}${siiTxt.length ? ` · SII: ${siiTxt.join('; ')}` : ''}${sumasTxt.length ? ` · Sumas y saldos: ${sumasTxt.join('; ')}` : ''}${omit.length ? ` · sin cargar: ${omit.slice(0, 4).join(', ')}` : ''}${cfgTxt}`;
       if (cargados || manual) { await cargar(); render(); }
     } finally { d365Ocupado = false; document.dispatchEvent(new CustomEvent('d365-recogido', { detail: { msg: d365Msg } })); }
   }
