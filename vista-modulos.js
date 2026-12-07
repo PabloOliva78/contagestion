@@ -56,6 +56,10 @@ export const MODULOS = [
     ['Análisis', ['adif', 'explic', 'cis', 'concall', 'chklib']],
   ]],
 ];
+// Aspecto de cada módulo en la barra de arriba (mismo orden que MODULOS): [icono, color, fondo, qué contiene]
+const ASPECTO = [['🏛️', '#1d4ed8', '#e8efff', 'IVA · retenciones · Sociedades'], ['👥', '#0f766e', '#e0f5f2', 'Nóminas y cotizaciones'],
+  ['🗂️', '#7c3aed', '#f1eafe', 'Pagos · documentos · empresa'], ['📒', '#b45309', '#fdf0dc', 'Cuentas · libros · estados'],
+  ['📜', '#be123c', '#ffe8ee', 'Cuentas anuales y libros'], ['🔎', '#3b6d11', '#e9f5da', 'Conciliaciones y análisis']];
 export const idsDe = (items) => items.flatMap((x) => (Array.isArray(x) ? x[1] : [x]));
 
 // Pintado del menú. S.mod = módulo que se está mirando sin haber cambiado de pantalla (deja de valer al abrir otra).
@@ -78,13 +82,13 @@ export function crearVistaModulos({ S, TABS, esc, insignia, visible }) {
   }
   function arriba() {
     const { ms, mod, pest } = donde();
-    const modulos = `<div class="mods"><button class="mmod mini${S.tab === 'ini' ? ' on' : ''}" data-act="inicio">Inicio</button>${ms.map((m) => `<button class="mmod${m === mod && S.tab !== 'ini' ? ' on' : ''}" data-mod="${m.i}">${esc(m.nombre)}</button>`).join('')}</div>`;
+    const modulos = `<div class="mods"><button class="mmod mini${S.tab === 'ini' ? ' on' : ''}" data-act="inicio">🏠 Inicio</button>${ms.map((m) => `<button class="mmod${m === mod && S.tab !== 'ini' ? ' on' : ''}" data-mod="${m.i}" style="--c:${ASPECTO[m.i][1]};--f:${ASPECTO[m.i][2]}"><span class="mic" aria-hidden="true">${ASPECTO[m.i][0]}</span><span class="mtxt"><b>${esc(m.nombre)}</b><small>${esc(ASPECTO[m.i][3])}</small></span></button>`).join('')}</div>`;
     let subs = '';
     if (pest && pest.ids.length > 1) {
       const grupo = pest.items.find((x) => x.ids?.includes(S.tab));
       subs = `<div class="msubs">${pest.items.map((x) => (x.id ? boton(x.id) : `<button class="msub grupo${x === grupo ? ' on' : ''}" data-tab="${x === grupo ? S.tab : x.ids[0]}">${esc(x.n)} ▾</button>`)).join('')}</div>${grupo ? `<div class="msubs nivel3">${grupo.ids.map(boton).join('')}</div>` : ''}`;
     } else if (!pest && S.tab !== 'ini') subs = '<p class="mhint">Elija una pestaña de la izquierda.</p>';
-    return `<div class="tabs-wrap tw-nuevo tw-mod">${modulos}${subs}</div>`;
+    return `<div class="tabs-wrap tw-nuevo tw-mod" style="--c:${ASPECTO[mod.i][1]}">${modulos}${subs}</div>`;
   }
   return { izquierda, arriba };
 }
