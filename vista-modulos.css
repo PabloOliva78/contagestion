@@ -41,3 +41,8 @@ html.tel .layout.v-modulos .mmod, html.tel .layout.v-modulos .msub { flex: 0 0 a
 /* modulos, pestanas y subpestanas en mayusculas */
 .layout.v-modulos .mmod b, .layout.v-modulos .mmod.mini, .layout.v-modulos .lat .mpest, .layout.v-modulos .msub { text-transform: uppercase; }
 .layout.v-modulos .lat .mpest { font-size: 12px; }
+/* subpestanas como teclas 3D (propuesta I9); la abierta queda hundida con el color del modulo */
+.layout.v-modulos .msubs { gap: 7px; padding-bottom: 6px; }
+.layout.v-modulos .msubs .msub { border: 1px solid #c7cedd; border-radius: 8px; background: linear-gradient(#fff, #e9edf5); box-shadow: 0 5px 0 #b9c2d6; padding: 6px 15px; }
+.layout.v-modulos .msubs .msub:hover { border-color: var(--c); }
+.layout.v-modulos .msubs .msub.on { background: var(--c); border-color: var(--c); color: #fff; transform: translateY(4px); box-shadow: 0 1px 0 color-mix(in srgb, var(--c) 55%, #000); }
