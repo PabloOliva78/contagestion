@@ -1,0 +1,32 @@
+/* Vista «Por módulos»: solo actúa con .layout.v-modulos; la vista por bloques no cambia. */
+.layout.v-modulos .tabs-wrap.tw-mod { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; }
+.layout.v-modulos .mods { display: flex; flex-wrap: wrap; gap: 6px; }
+.layout.v-modulos .mmod { flex: 1 1 100px; background: #fff; color: #1d1d1f; border: 2px solid #c9ced6; border-radius: 12px; padding: 9px 8px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.layout.v-modulos .mmod.mini { flex: 0 0 auto; padding-left: 16px; padding-right: 16px; }
+.layout.v-modulos .mmod:hover { border-color: #639922; }
+.layout.v-modulos .mmod.on { background: #c0dd97; border-color: #3b6d11; color: #173404; }
+.layout.v-modulos .msubs { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid #e5e5ea; padding-top: 10px; }
+.layout.v-modulos .msubs.nivel3 { border-top-style: dashed; }
+.layout.v-modulos .msub { display: inline-flex; align-items: center; gap: 6px; background: #fff; color: #1d1d1f; border: 2px solid #d2d2d7; border-radius: 10px; padding: 5px 11px; font-size: 13px; font-weight: 500; cursor: pointer; }
+.layout.v-modulos .msub:hover { border-color: #e24b4a; }
+.layout.v-modulos .msub.on { border-color: #b91c1c; color: #b91c1c; font-weight: 700; }
+.layout.v-modulos .msub .badge { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px; margin: 0; }
+.layout.v-modulos .msub .badge.verde { background: #e5f6ea; color: #1c7a34; }
+.layout.v-modulos .msub .badge.rojo { background: #ffe9e7; color: #c4130b; }
+.layout.v-modulos .msub .badge.amar { background: #fff3c4; color: #6b4e00; }
+.layout.v-modulos .mhint { margin: 0; font-size: 13px; color: #6e6e73; }
+.layout.v-modulos .lat .mtit { margin: 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; color: #3b6d11; }
+.layout.v-clara.v-modulos .lat.lat-nuevo .bl-nav { gap: 4px; }
+.layout.v-modulos .lat .mpest { display: flex; flex: 1 0 27px; max-height: 38px; align-items: center; justify-content: space-between; gap: 6px; width: 100%; text-align: left; background: #fff; color: #1d1d1f; border: 2px solid #d2d2d7; border-radius: 12px; padding: 0 11px; font-size: 13px; font-weight: 500; line-height: 1.1; cursor: pointer; }
+.layout.v-modulos .lat .mpest:hover { border-color: #ba7517; }
+.layout.v-modulos .lat .mpest.on { background: #fac775; border-color: #854f0b; color: #412402; font-weight: 700; }
+.layout.v-modulos .lat .mpest small { font-size: 11px; color: #6e6e73; }
+.layout.v-modulos .lat .mpest.on small { color: #633806; }
+@media (min-width: 901px) {
+  .layout.v-clara.v-modulos.menu-plegado .lat .mpest > *, .layout.v-clara.v-modulos.menu-plegado .lat .mtit { display: none; }
+  .layout.v-clara.v-modulos.menu-plegado .lat .mpest { justify-content: center; padding: 0 2px; }
+  .layout.v-clara.v-modulos.menu-plegado .lat .mpest::after { content: attr(data-ini); }
+}
+html.movil .layout.v-modulos .mmod { flex-basis: 110px; font-size: 13px; }
+html.tel .layout.v-modulos .mods, html.tel .layout.v-modulos .msubs { flex-wrap: nowrap; overflow-x: auto; }
+html.tel .layout.v-modulos .mmod, html.tel .layout.v-modulos .msub { flex: 0 0 auto; }

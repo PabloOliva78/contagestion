@@ -1,3 +1,4 @@
+import { crearVistaModulos } from './vista-modulos.js?v=660';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=600';
 import { sinFrecuencias } from './tipos.js?v=618';
 import { crearModulos } from './modulos.js?v=659';
@@ -216,7 +217,7 @@ const TABS = {
   opemp: ['Opciones Empresa', 'Sigla, tipo, programa, banco y logo', () => vistaEmpresas()],
   ssobl: ['Obligaciones laborales', 'RLC/RNT y nóminas', () => vistaObligaciones({ area: 'laboral' })],
   concall: ['Todas las conciliaciones', 'Todas las cuentas', () => vistaConciliaciones()],
-  vistas: ['Vistas', 'Tipo de letra', () => vistaVistas()],
+  vistas: ['Vistas', 'Menú y tipo de letra', () => vistaVistas()],
   usuarios: ['Usuarios y roles', 'Accesos y empresas', () => vistaUsuarios(), true],
 };
 const AREA_TAB = { chkf: 'fiscal', rmobl: 'mercantil', ssobl: 'laboral' };
@@ -248,13 +249,20 @@ const ICONOS = { aeat: 'png', rm: 'png', pgc: 'jpg', sii: 'png', tgss: 'png', em
 const iconoGrupo = (k) => (k === 'emp' && S.sel ? logoHtml(S.empresas.find((x) => x.id === S.sel), 'gico') // «Información empresa»: el logo de la empresa elegida
   : k ?`<img class="gico" src="logos/grupo-${k}.${ICONOS[k]}?v=11" alt="" onerror="this.remove()">` : '');
 
+// Organización del menú (Administración › Vistas): '' = por bloques (la de siempre); 'modulos' = por módulos (vista-modulos.js)
+const MENUS = [['', 'Por bloques (la de siempre)'], ['modulos', 'Por módulos']];
+const porModulos = () => { try { return localStorage.getItem('cg-organizacion') === 'modulos'; } catch { return false; } };
+const VM = crearVistaModulos({ S, TABS, esc: (x) => esc(x), insignia: (id) => insignia(id), visible: (id) => !!TABS[id] && (!TABS[id][3] || esAdmin()) && (!TABS[id][4] || TABS[id][4]()) });
 // Bloques: píldoras en la barra izquierda (no se despliegan); al pulsar uno, sus pestañas salen en un panel arriba, centrado, donde antes estaba la fila de bloques
 function gruposVisibles() {
   return GRUPOS.map(([tit, ids, ico, sub], i) => ({ i, tit, ico, sub, ids: ids.filter((id) => (!TABS[id][3] || esAdmin()) && (!TABS[id][4] || TABS[id][4]())) }))
     .filter((g) => g.ids.length);
 }
 function vistaVistas() {
-  return `<section class="dsec"><h3>Tipo de letra</h3>
+  return `<section class="dsec"><h3>Organización del menú</h3>
+    ${MENUS.map(([id, nombre]) => `<label class="vistas-chk"><input type="radio" name="menuApp" data-menuvista="${id}"${(porModulos() ? 'modulos' : '') === id ? ' checked' : ''}> <b>${nombre}</b></label>`).join('')}
+    <p class="hint">«Por módulos»: Agencia Tributaria, Seguridad Social, Administración, Contabilidad, Registro Mercantil y Auditoría arriba; las pestañas a la izquierda y las subpestañas sobre el contenido. Las pantallas son las mismas.</p></section>
+    <section class="dsec"><h3>Tipo de letra</h3>
     ${LETRAS.map(([id, nombre]) => `<label class="vistas-chk"><input type="radio" name="letraApp" data-letra="${id}"${letraApp() === id ? ' checked' : ''}> <b>${nombre}</b></label>`).join('')}
     <p class="hint">Pathway Gothic es una letra estrecha, para que quepan más datos. Se aplica a toda la aplicación.</p>
     <p class="hint">La elección se recuerda en este navegador.</p></section>`;
@@ -278,11 +286,13 @@ const tpGuarda = () => { try { localStorage.setItem('imp-tpill', JSON.stringify(
 function menuPlegado() { try { return localStorage.getItem('cg-menu') === 'plegado'; } catch { return false; } }
 function bloquesLat() {
   if (!menuNuevo()) return '';
+  if (porModulos()) return VM.izquierda();
   const orden = (g) => (vistaClara() && g.i === 11 ? 9.5 : g.i); // vista clara: «Proveedores y clientes» va antes que «Administración»
   return `<nav class="bl-wrap"><div class="bl-nav">${gruposVisibles().sort((a, b) => orden(a) - orden(b)).map((g) => `<button class="gpill${g.ids.includes(S.tab) ? ' act' : ''}${S.grp === g.i ? ' abierto' : ''}" data-grp="${g.i}" title="${esc(GRUPOS_CORTO[g.i] ?? g.tit)}">
       ${iconoGrupo(g.ico)}<span><b>${esc(vistaClara() ? (GRUPOS_CORTO[g.i] ?? g.tit) : g.tit)}</b>${g.ids.includes(S.tab) ? `<small>${esc(TABS[S.tab][0])}</small>` : ''}</span></button>`).join('')}</div></nav>`;
 }
 function tabsNav() {
+  if (porModulos()) return VM.arriba();
   const grupos = gruposVisibles();
   // vista nueva: las pestañas quedan fijas arriba y siempre visibles (las del bloque pulsado o, si no, las del bloque de la pestaña abierta)
   const abierto = grupos.find((g) => g.i === S.grp) ?? (menuNuevo() ? grupos.find((g) => g.ids.includes(S.tab)) : null);
@@ -388,7 +398,7 @@ function render() {
           </div>
           <div class="lbl">Empresa${empresaSelector()}</div></div><img class="logo-cab logo-hg" src="logos/herogra-group.jpg?v=1" alt="Herogra Group"><div><span>${clara ? 'Fecha' : 'Fecha del documento'}</span><b>${fmt(hoy())}</b></div></div></header>`;
   const usuario = S.perfil.email || S.perfil.nombre || '';
-  root.innerHTML = `<div class="layout${clara ? ' v-clara' : ''}${menuPlegado() ? ' menu-plegado' : ''}">${clara ? cabHtml : ''}
+  root.innerHTML = `<div class="layout${porModulos() ? ' v-modulos' : ''}${clara ? ' v-clara' : ''}${menuPlegado() ? ' menu-plegado' : ''}">${clara ? cabHtml : ''}
     <aside class="lat${menuNuevo() ? ' lat-nuevo' : ''}" style="--emp:${S.sel ? M.colorEmp(S.sel) : '#0071e3'}">
       <div>${clara ? '<h1>Conciliación fiscal-contable</h1>' : `${e ? logoHtml(e, 'logo-aside') : ''}<h1>CONCILIACIÓN FISCAL – CONTABLE</h1>`}</div>
       <button class="plegar no-print" data-act="plegar" title="${menuPlegado() ? 'Desplegar el menú' : 'Plegar el menú'}" aria-expanded="${!menuPlegado()}">${menuPlegado() ? '»' : '« Plegar menú'}</button>
@@ -400,7 +410,7 @@ function render() {
       <div class="exp-c no-print"><button class="small" data-act="buscar" title="Buscar una pantalla (Ctrl+K)" style="grid-column:1 / -1;flex:1">🔍 Buscar pantalla (Ctrl+K)</button></div>
       <div class="zoom-c no-print" title="Tamaño de esta pestaña y de sus tablas (cada pestaña guarda el suyo)"><span>Tamaño pestaña</span><button data-zoom="-" title="Reducir">−</button><button data-zoom="0" title="Volver al 100 %">${Math.round(zoomDe() * 100)} %</button><button data-zoom="+" title="Aumentar">+</button></div>
       <div class="zoom-c no-print" title="Ajusta esta pestaña a la pantalla (un solo zoom para toda la pestaña, que se recuerda). Vuelve a pulsarlo para quitarlo."><span>Ajustar a pantalla</span><button data-zoom="ancho" class="${S.ajustes[S.tab] === 'ancho' ? 'on' : ''}" title="Que quepa en ancho">↔ Ancho</button><button data-zoom="pantalla" class="${S.ajustes[S.tab] === 'pantalla' ? 'on' : ''}" title="Que quepa en ancho y en alto, sin barras">⤢ Pantalla</button></div>
-      ${menuNuevo() ? (() => { const gs = gruposVisibles(), g = gs.find((x) => x.i === S.grp) ?? gs.find((x) => x.ids.includes(S.tab)), a = g ? (tpCfg(g.i).a ?? 'c') : 'c';
+      ${menuNuevo() && !porModulos() ? (() => { const gs = gruposVisibles(), g = gs.find((x) => x.i === S.grp) ?? gs.find((x) => x.ids.includes(S.tab)), a = g ? (tpCfg(g.i).a ?? 'c') : 'c';
     return `<div class="zoom-c no-print" title="Alineación del texto de las píldoras de las pestañas (todas las del bloque)"><span>Texto pestañas</span>${[['l', 'Izquierda', '⇤'], ['c', 'Centro', '↔'], ['r', 'Derecha', '⇥']].map(([k, n, s]) => `<button data-talin="${k}" title="${n}"${a === k ? ' class="on"' : ''}>${s}</button>`).join('')}</div>`; })() : ''}
       ${/^mod/.test(S.tab) ? `<div class="zoom-c no-print" title="Ancho del formulario del modelo"><span>Ancho modelo</span><button data-forma="w-" title="Más estrecho">−</button><button data-forma="w0" title="Volver a 1200 px">${formaDe().w} px</button><button data-forma="w+" title="Más ancho">+</button></div>
       <div class="zoom-c no-print" title="Tamaño del texto del formulario del modelo"><span>Texto modelo</span><button data-forma="t-" title="Texto más pequeño">−</button><button data-forma="t0" title="Volver al 100 %">${Math.round(formaDe().t * 100)} %</button><button data-forma="t+" title="Texto más grande">+</button></div>` : ''}
@@ -1007,7 +1017,7 @@ root.addEventListener('click', (ev) => {
   if (dz && ev.target.tagName !== 'INPUT') return void dz.querySelector('input').click();
   const filaEsc = ev.target.closest('tr[data-act="m-rg-escsel"]'); // lista de escrituras: un clic en la fila elige esa escritura (el visor y los datos pasan a ser los suyos)
   if (filaEsc && !ev.target.closest('button,input,select,textarea,a')) return void M.accion(filaEsc.dataset);
-  if (ev.target.closest('.logo-aside')) { S.tab = 'ini'; S.grp = -1; return render(); }
+  if (ev.target.closest('.logo-aside') || (porModulos() && ev.target.closest('header.doc .logo-prog'))) { S.tab = 'ini'; S.grp = -1; return render(); }
   const ds = ev.target.closest('[data-duasel]');
   if (ds && !ev.target.closest('button,input,select')) return void M.duaSeleccionar(ds.dataset.duasel, ev.detail);
   const ir = ev.target.closest('[data-ir]');
@@ -1040,6 +1050,7 @@ root.addEventListener('click', (ev) => {
   }
   if (t.dataset.act === 'menu') { S.menu = !S.menu; return render(); }
   if (t.dataset.sel !== undefined) { S.sel = t.dataset.sel; S.menu = false; return render(); }
+  if (t.dataset.mod !== undefined) { S.mod = { i: Number(t.dataset.mod), tab: S.tab }; return refrescarTabs(); }
   if (t.dataset.grp !== undefined) { S.grp = Number(t.dataset.grp); return refrescarTabs(); }
   if (t.id === 'out') { limpiarCache(); try { localStorage.removeItem('cg-cache-uid'); } catch { /* sin almacenamiento */ } return void db.auth.signOut(); }
   if (t.dataset.tab) { S.tab = t.dataset.tab; S.grp = -1; return render(); }
@@ -1086,6 +1097,7 @@ async function conProgreso(fn, files) {
 
 root.addEventListener('change', (ev) => {
   const t = ev.target;
+  if (t.dataset?.menuvista !== undefined) { try { localStorage.setItem('cg-organizacion', t.dataset.menuvista); } catch { /* sin almacenamiento */ } S.mod = null; return render(); }
   if (t.dataset?.letra !== undefined) { try { localStorage.setItem('imp-letra', t.dataset.letra); } catch { /* sin almacenamiento */ } aplicarLetra(); return render(); }
   if (t.dataset?.tipoano) return void guardarTipoAnio(t.dataset.tipoano, t.value);
   if (t.id === 'carpetaIn') { const fs = [...t.files]; t.value = ''; return void conProgreso(M.cargarPdfs, fs); }
