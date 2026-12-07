@@ -15,15 +15,16 @@ export function crearTareas({ esc, render }) {
   const E = { cargando: false, datos: null, error: '', cuando: 0 };
 
   async function cargar() {
-    if (E.cargando || (E.datos && Date.now() - E.cuando < 60000)) return;
+    // tras un fallo tampoco se vuelve a preguntar en un minuto: cargar() repinta y repintar llama a cargar(), y sin esto no paraba
+    if (E.cargando || Date.now() - E.cuando < 60000) return;
     E.cargando = true; E.error = ''; render();
     try {
       const c = new AbortController(), t = setTimeout(() => c.abort(), 25000);
       const r = await fetch(`${LOCAL}/tareas`, { signal: c.signal }); clearTimeout(t);
       if (!r.ok) throw new Error(`El servicio contestó ${r.status}`);
-      E.datos = await r.json(); E.cuando = Date.now();
+      E.datos = await r.json();
     } catch (e) { E.datos = null; E.error = e.name === 'AbortError' ? 'El servicio del PC no contestó a tiempo.' : 'No se pudo hablar con el servicio local del PC (127.0.0.1).'; }
-    E.cargando = false; render();
+    E.cuando = Date.now(); E.cargando = false; render();
   }
 
   const fecha = (s) => { if (!s) return '—'; const d = new Date(s); return `${d.toLocaleDateString('es-ES')} ${d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`; };
