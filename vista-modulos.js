@@ -1,5 +1,6 @@
 // Vista «Por módulos» (se elige en Administración › Vistas): módulos arriba, pestañas a la izquierda y subpestañas sobre el contenido.
 // Solo cambia el menú: cada botón abre la misma pantalla de siempre. La vista «Por bloques» sigue igual.
+// Fuera de esta vista a petición del usuario (siguen en «Por bloques» y en Ctrl+K): envio, otros, leyask, hist y mod390c.
 // Cada pestaña: [nombre, [id de pantalla | [nombre del subgrupo, [ids]]]]
 export const MODULOS = [
   ['Agencia Tributaria', [
@@ -27,10 +28,10 @@ export const MODULOS = [
     ['Pagos domiciliados impuestos', ['venc']],
     ['Escrituras - Notaría', ['rmesc']],
     ['Entrada información', ['asi']],
-    ['Archivos documentación', ['rev', 'envio', 'otros']],
+    ['Archivos documentación', ['rev']],
     ['Info empresa', ['opemp', 'ficha', 'chk']],
-    ['Documentación oficial', ['leyiva', 'leyrfac', 'leyexen', 'leyrev', 'leyfac', 'leyask']],
-    ['Configuración', ['vistas', 'usuarios', 'copia', 'tareas', 'lanzar', 'reglas', 'hist']],
+    ['Documentación oficial', ['leyiva', 'leyrfac', 'leyexen', 'leyrev', 'leyfac']],
+    ['Configuración', ['vistas', 'usuarios', 'copia', 'tareas', 'lanzar', 'reglas']],
     ['Certificado de retenciones', ['certret']],
     ['Cierre del mes', ['cierre', 'exped']],
     ['NIF-IVA europeos (VIES)', ['vies']],
@@ -49,7 +50,7 @@ export const MODULOS = [
     ['Libros', ['rmactas', 'rmsocios', 'rmlibros']],
   ]],
   ['Auditoría', [
-    ['Conciliaciones fiscales', ['au111', 'au115', 'au123', 'au303', 'c200', 'c202', 'c583', 'c592', 'concsiie', 'concsiir', 'c349i', 'c232', 'mod390c']],
+    ['Conciliaciones fiscales', ['au111', 'au115', 'au123', 'au303', 'c200', 'c202', 'c583', 'c592', 'concsiie', 'concsiir', 'c349i', 'c232']],
     ['Conciliaciones contables', ['conc', 'civa', 'ivadif', 'cruce', 'espejo', 'c631', 'cva']],
     ['Conciliaciones laborales', ['cssoc']],
     ['Análisis', ['adif', 'explic', 'cis', 'concall', 'chklib']],
@@ -73,7 +74,7 @@ export function crearVistaModulos({ S, TABS, esc, insignia, visible }) {
   const iniciales = (n) => { const p = n.split(/[\s-]+/).filter((x) => x.length > 2 && !/^(del?|los|las)$/i.test(x)); return p.length > 1 ? p.slice(0, 3).map((x) => x.replace(/^\W+/, '')[0].toUpperCase()).join('') : n.slice(0, 3); };
   function izquierda() {
     const { mod, pest } = donde();
-    return `<nav class="bl-wrap"><div class="bl-nav"><p class="mtit">${esc(mod.nombre)}</p>${mod.pest.map((p) => `<button class="mpest${p === pest ? ' on' : ''}" data-tab="${p === pest ? S.tab : p.ids[0]}" title="${esc(p.n)}" data-ini="${esc(iniciales(p.n))}"><span>${esc(p.n)}</span>${p.ids.length > 1 ? `<small>${p.ids.length}</small>` : ''}</button>`).join('')}</div></nav>`;
+    return `<nav class="bl-wrap"><div class="bl-nav"><p class="mtit">${esc(mod.nombre)}</p>${mod.pest.map((p) => `<button class="mpest${p === pest ? ' on' : ''}" data-tab="${p === pest ? S.tab : p.ids[0]}" title="${esc(p.n)}" data-ini="${esc(iniciales(p.n))}"><span>${esc(p.n)}</span></button>`).join('')}</div></nav>`;
   }
   function arriba() {
     const { ms, mod, pest } = donde();
