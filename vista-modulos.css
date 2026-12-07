@@ -16,23 +16,25 @@
 .layout.v-modulos .msub { display: inline-flex; align-items: center; gap: 6px; color: #1d1d1f; border: 2px solid transparent; background-color: #f2f3f7; border-radius: 99px; padding: 5px 13px; font-size: 13px; font-weight: 600; cursor: pointer; }
 .layout.v-modulos .msub:hover { border-color: var(--c); }
 .layout.v-modulos .msub.on { background-color: var(--c); border-color: var(--c); color: #fff; font-weight: 700; }
-.layout.v-modulos .msub .badge { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px; margin: 0; }
-.layout.v-modulos .msub .badge.verde { background: #e5f6ea; color: #1c7a34; }
-.layout.v-modulos .msub .badge.rojo { background: #ffe9e7; color: #c4130b; }
-.layout.v-modulos .msub .badge.amar { background: #fff3c4; color: #6b4e00; }
 .layout.v-modulos .mhint { margin: 0; font-size: 13px; color: #6e6e73; }
-.layout.v-modulos .lat .mtit { margin: 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; color: #3b6d11; }
+/* Pestañas de la izquierda: oscuro luminoso (propuesta M5) */
+.layout.v-modulos .lat { background: #10182b !important; }
+.layout.v-modulos .lat h1, .layout.v-modulos .lat h2, .layout.v-modulos .lat h3 { color: #fff !important; }
+.layout.v-modulos .lat .mtit { margin: 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; color: #7dd3fc; }
 .layout.v-clara.v-modulos .lat.lat-nuevo .bl-nav { gap: 4px; }
-.layout.v-modulos .lat .mpest { display: flex; flex: 1 0 27px; max-height: 38px; align-items: center; justify-content: space-between; gap: 6px; width: 100%; text-align: left; background: #fff; color: #1d1d1f; border: 2px solid #d2d2d7; border-radius: 12px; padding: 0 11px; font-size: 13px; font-weight: 500; line-height: 1.1; cursor: pointer; }
-.layout.v-modulos .lat .mpest:hover { border-color: #ba7517; }
-.layout.v-modulos .lat .mpest.on { background: #fac775; border-color: #854f0b; color: #412402; font-weight: 700; }
-.layout.v-modulos .lat .mpest small { font-size: 11px; color: #6e6e73; }
-.layout.v-modulos .lat .mpest.on small { color: #633806; }
+.layout.v-modulos .lat .mpest { display: flex; flex: 1 0 29px; max-height: 38px; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; text-align: left; background: transparent; color: #c7d2ee; border: 0; border-radius: 12px; padding: 0 8px 0 5px; font-size: 13px; font-weight: 500; line-height: 1.1; cursor: pointer; }
+.layout.v-modulos .lat .mico { display: grid; place-items: center; width: 27px; height: 27px; flex: none; border-radius: 50%; background: #1c2842; color: #7dd3fc; font-style: normal; }
+.layout.v-modulos .lat .mpest:hover { background: #18233e; color: #fff; }
+.layout.v-modulos .lat .mpest.on { background: #1e2c4d; color: #fff; font-weight: 700; }
+.layout.v-modulos .lat .mpest.on .mico { background: linear-gradient(135deg, #22d3ee, #6366f1); color: #fff; box-shadow: 0 0 12px #22d3ee99; }
 @media (min-width: 901px) {
-  .layout.v-clara.v-modulos.menu-plegado .lat .mpest > *, .layout.v-clara.v-modulos.menu-plegado .lat .mtit { display: none; }
-  .layout.v-clara.v-modulos.menu-plegado .lat .mpest { justify-content: center; padding: 0 2px; }
-  .layout.v-clara.v-modulos.menu-plegado .lat .mpest::after { content: attr(data-ini); }
+  .layout.v-clara.v-modulos.menu-plegado .lat .mpest > span, .layout.v-clara.v-modulos.menu-plegado .lat .mtit { display: none; }
+  .layout.v-clara.v-modulos.menu-plegado .lat .mpest { justify-content: center; padding: 0; }
 }
 html.movil .layout.v-modulos .mmod { flex-basis: 110px; font-size: 13px; }
 html.tel .layout.v-modulos .mods, html.tel .layout.v-modulos .msubs { flex-wrap: nowrap; overflow-x: auto; }
 html.tel .layout.v-modulos .mmod, html.tel .layout.v-modulos .msub { flex: 0 0 auto; }
+/* textos del pie y de los controles, legibles sobre el fondo oscuro */
+.layout.v-modulos .lat .zoom-c span, .layout.v-modulos .lat .lat-pie small { color: #b9c4dc !important; }
+.layout.v-modulos .lat .zoom-c button span { color: inherit !important; }
+.layout.v-modulos .lat .lat-pie b { color: #fff !important; }

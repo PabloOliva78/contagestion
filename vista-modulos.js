@@ -60,10 +60,47 @@ export const MODULOS = [
 const ASPECTO = [['🏛️', '#1d4ed8', '#e8efff', 'IVA · retenciones · Sociedades'], ['👥', '#0f766e', '#e0f5f2', 'Nóminas y cotizaciones'],
   ['🗂️', '#7c3aed', '#f1eafe', 'Pagos · documentos · empresa'], ['📒', '#b45309', '#fdf0dc', 'Cuentas · libros · estados'],
   ['📜', '#be123c', '#ffe8ee', 'Cuentas anuales y libros'], ['🔎', '#3b6d11', '#e9f5da', 'Conciliaciones y análisis']];
+// Iconos de línea de las pestañas de la izquierda (trazos SVG en 24×24)
+const T = {
+  ficha: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c1-3 5-3 6 0M14 10h4M14 14h4"/>',
+  porciento: '<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
+  hecho: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  reloj: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  calendario: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  barco: '<path d="M3 17c3 3 6-2 9 0s6 3 9 0M5 14l1-5h12l1 5M12 9V4"/>',
+  barras: '<path d="M4 20h16M6 20v-6M12 20V5M18 20v-9"/>',
+  calculadora: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h1M12 12h1M16 12h0M8 16h1M12 16h1M16 16h0"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.1"/>',
+  libro: '<path d="M4 5c3-1 6 0 8 2 2-2 5-3 8-2v13c-3-1-6 0-8 2-2-2-5-3-8-2zM12 7v13"/>',
+  campana: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
+  euro: '<path d="M17 6a7 7 0 1 0 0 12M4 10h9M4 14h8"/>',
+  documento: '<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>',
+  carpeta: '<path d="M3 6h6l2 2h10v11H3z"/>',
+  personas: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 1 3 3 3 6"/>',
+  subir: '<path d="M12 16V4M7 9l5-5 5 5M4 15v5h16v-5"/>',
+  edificio: '<path d="M5 21V4h10v17M15 9h4v12M3 21h18M8 8h4M8 12h4M8 16h4"/>',
+  ajustes: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  globo: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  escudo: '<path d="M12 3 5 6v6c0 5 4 8 7 9 3-1 7-4 7-9V6zM9 12l2 2 4-4"/>',
+  lupa: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',
+};
+const ICONO = {
+  'Datos identificativos censales': T.ficha, Retenciones: T.porciento, 'Impuestos presentados': T.hecho, 'Liquidaciones pendientes de presentar': T.reloj,
+  'Calendario fiscal': T.calendario, 'IVA diferido': T.barco, Umbrales: T.barras, Autoliquidaciones: T.calculadora, Informativas: T.info, 'Libros agregados IVA': T.libro,
+  Notificaciones: T.campana, 'Liquidaciones tributarias': T.euro,
+  'Nóminas': T.euro, 'Nóminas mes en curso': T.calendario, 'Control de nóminas': T.hecho, 'Obligaciones laborales': T.escudo,
+  'Cuadro de mando del grupo': T.barras, 'Pagos domiciliados impuestos': T.euro, 'Escrituras - Notaría': T.documento, 'Entrada información': T.subir, 'Archivos documentación': T.carpeta,
+  'Info empresa': T.edificio, 'Documentación oficial': T.libro, 'Configuración': T.ajustes, 'Certificado de retenciones': T.porciento, 'Cierre del mes': T.calendario,
+  'NIF-IVA europeos (VIES)': T.globo, 'Impuestos locales': T.edificio,
+  'Cuentas contables': T.calculadora, 'Libros IVA': T.libro, 'Estados financieros': T.barras, Clientes: T.personas, Proveedores: T.personas,
+  Info: T.info, 'Cuentas anuales': T.documento, Libros: T.libro,
+  'Conciliaciones fiscales': T.escudo, 'Conciliaciones contables': T.hecho, 'Conciliaciones laborales': T.personas, 'Análisis': T.lupa,
+};
+const icono = (n) => `<i class="mico" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONO[n] ?? T.documento}</svg></i>`;
 export const idsDe = (items) => items.flatMap((x) => (Array.isArray(x) ? x[1] : [x]));
 
 // Pintado del menú. S.mod = módulo que se está mirando sin haber cambiado de pantalla (deja de valer al abrir otra).
-export function crearVistaModulos({ S, TABS, esc, insignia, visible }) {
+export function crearVistaModulos({ S, TABS, esc, visible }) {
   const mapa = () => MODULOS.map(([nombre, pest], i) => ({ i, nombre, pest: pest.map(([n, items]) => ({
     n, items: items.map((x) => (Array.isArray(x) ? { n: x[0], ids: x[1].filter(visible) } : visible(x) ? { id: x } : null)).filter((x) => x && (x.id || x.ids.length)),
   })).map((p) => ({ ...p, ids: p.items.flatMap((x) => (x.id ? [x.id] : x.ids)) })).filter((p) => p.ids.length) })).filter((m) => m.pest.length);
@@ -73,12 +110,10 @@ export function crearVistaModulos({ S, TABS, esc, insignia, visible }) {
     return { ms, mod, pest: mod.pest.find((p) => p.ids.includes(S.tab)) };
   };
   const corto = (id) => TABS[id][0].replace(/^Cuenta /, '');
-  const boton = (id) => `<button class="msub${id === S.tab ? ' on' : ''}" data-tab="${id}" title="${esc(`${TABS[id][0]} · ${TABS[id][1]}`)}">${esc(corto(id))}${insignia(id)}</button>`;
-  // menú plegado: iniciales de las palabras (o las tres primeras letras si es una sola)
-  const iniciales = (n) => { const p = n.split(/[\s-]+/).filter((x) => x.length > 2 && !/^(del?|los|las)$/i.test(x)); return p.length > 1 ? p.slice(0, 3).map((x) => x.replace(/^\W+/, '')[0].toUpperCase()).join('') : n.slice(0, 3); };
+  const boton = (id) => `<button class="msub${id === S.tab ? ' on' : ''}" data-tab="${id}" title="${esc(`${TABS[id][0]} · ${TABS[id][1]}`)}">${esc(corto(id))}</button>`;
   function izquierda() {
     const { mod, pest } = donde();
-    return `<nav class="bl-wrap"><div class="bl-nav"><p class="mtit">${esc(mod.nombre)}</p>${mod.pest.map((p) => `<button class="mpest${p === pest ? ' on' : ''}" data-tab="${p === pest ? S.tab : p.ids[0]}" title="${esc(p.n)}" data-ini="${esc(iniciales(p.n))}"><span>${esc(p.n)}</span></button>`).join('')}</div></nav>`;
+    return `<nav class="bl-wrap"><div class="bl-nav"><p class="mtit">${esc(mod.nombre)}</p>${mod.pest.map((p) => `<button class="mpest${p === pest ? ' on' : ''}" data-tab="${p === pest ? S.tab : p.ids[0]}" title="${esc(p.n)}" >${icono(p.n)}<span>${esc(p.n)}</span></button>`).join('')}</div></nav>`;
   }
   function arriba() {
     const { ms, mod, pest } = donde();
