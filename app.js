@@ -17,8 +17,8 @@ import { activarExportar, activarAvisoSesion } from './herramientas.js?v=6';
 
 // La sesión vive solo en la pestaña (sessionStorage): al abrir una nueva sesión del navegador vuelve a pedir usuario y contraseña
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storage: window.sessionStorage, persistSession: true, autoRefreshToken: true } });
-// ...y se cierra tras 10 minutos sin tocar nada
-const INACTIVIDAD_MS = 10 * 60 * 1000;
+// ...y se cierra tras 30 minutos sin tocar nada (o cuando el usuario la cierra)
+const INACTIVIDAD_MS = 30 * 60 * 1000;
 let ultimaActividad = Date.now();
 ['click', 'keydown', 'mousemove', 'scroll', 'touchstart'].forEach((ev) => window.addEventListener?.(ev, () => { ultimaActividad = Date.now(); }, { passive: true }));
 setInterval?.(async () => {
