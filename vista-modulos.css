@@ -38,3 +38,6 @@ html.tel .layout.v-modulos .mmod, html.tel .layout.v-modulos .msub { flex: 0 0 a
 .layout.v-modulos .lat .zoom-c span, .layout.v-modulos .lat .lat-pie small { color: #6b6257 !important; }
 .layout.v-modulos .lat .zoom-c button span { color: inherit !important; }
 .layout.v-modulos .lat .lat-pie b { color: #1d1d1f !important; }
+/* modulos, pestanas y subpestanas en mayusculas */
+.layout.v-modulos .mmod b, .layout.v-modulos .mmod.mini, .layout.v-modulos .lat .mpest, .layout.v-modulos .msub { text-transform: uppercase; }
+.layout.v-modulos .lat .mpest { font-size: 12px; }
