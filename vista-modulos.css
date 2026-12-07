@@ -17,16 +17,16 @@
 .layout.v-modulos .msub:hover { border-color: var(--c); }
 .layout.v-modulos .msub.on { background-color: var(--c); border-color: var(--c); color: #fff; font-weight: 700; }
 .layout.v-modulos .mhint { margin: 0; font-size: 13px; color: #6e6e73; }
-/* Pestañas de la izquierda: oscuro luminoso (propuesta M5) */
-.layout.v-modulos .lat { background: #10182b !important; }
-.layout.v-modulos .lat h1, .layout.v-modulos .lat h2, .layout.v-modulos .lat h3 { color: #fff !important; }
-.layout.v-modulos .lat .mtit { margin: 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; color: #7dd3fc; }
+/* Pestañas de la izquierda: crema y naranja (diseño M5, color C4) */
+.layout.v-modulos .lat { background: #faf6ee !important; }
+.layout.v-modulos .lat h1, .layout.v-modulos .lat h2, .layout.v-modulos .lat h3 { color: #1d1d1f !important; }
+.layout.v-modulos .lat .mtit { margin: 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; color: #b45309; }
 .layout.v-clara.v-modulos .lat.lat-nuevo .bl-nav { gap: 4px; }
-.layout.v-modulos .lat .mpest { display: flex; flex: 1 0 29px; max-height: 38px; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; text-align: left; background: transparent; color: #c7d2ee; border: 0; border-radius: 12px; padding: 0 8px 0 5px; font-size: 13px; font-weight: 500; line-height: 1.1; cursor: pointer; }
-.layout.v-modulos .lat .mico { display: grid; place-items: center; width: 27px; height: 27px; flex: none; border-radius: 50%; background: #1c2842; color: #7dd3fc; font-style: normal; }
-.layout.v-modulos .lat .mpest:hover { background: #18233e; color: #fff; }
-.layout.v-modulos .lat .mpest.on { background: #1e2c4d; color: #fff; font-weight: 700; }
-.layout.v-modulos .lat .mpest.on .mico { background: linear-gradient(135deg, #22d3ee, #6366f1); color: #fff; box-shadow: 0 0 12px #22d3ee99; }
+.layout.v-modulos .lat .mpest { display: flex; flex: 1 0 29px; max-height: 38px; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; text-align: left; background: transparent; color: #4a3418; border: 0; border-radius: 12px; padding: 0 8px 0 5px; font-size: 13px; font-weight: 500; line-height: 1.1; cursor: pointer; }
+.layout.v-modulos .lat .mico { display: grid; place-items: center; width: 27px; height: 27px; flex: none; border-radius: 50%; background: #fff; color: #b45309; font-style: normal; }
+.layout.v-modulos .lat .mpest:hover { background: #fdf1da; }
+.layout.v-modulos .lat .mpest.on { background: #fdebc8; color: #5a2c02; font-weight: 700; }
+.layout.v-modulos .lat .mpest.on .mico { background: #d97706; color: #fff; }
 @media (min-width: 901px) {
   .layout.v-clara.v-modulos.menu-plegado .lat .mpest > span, .layout.v-clara.v-modulos.menu-plegado .lat .mtit { display: none; }
   .layout.v-clara.v-modulos.menu-plegado .lat .mpest { justify-content: center; padding: 0; }
@@ -34,7 +34,7 @@
 html.movil .layout.v-modulos .mmod { flex-basis: 110px; font-size: 13px; }
 html.tel .layout.v-modulos .mods, html.tel .layout.v-modulos .msubs { flex-wrap: nowrap; overflow-x: auto; }
 html.tel .layout.v-modulos .mmod, html.tel .layout.v-modulos .msub { flex: 0 0 auto; }
-/* textos del pie y de los controles, legibles sobre el fondo oscuro */
-.layout.v-modulos .lat .zoom-c span, .layout.v-modulos .lat .lat-pie small { color: #b9c4dc !important; }
+/* textos del pie y de los controles, sobre el fondo crema */
+.layout.v-modulos .lat .zoom-c span, .layout.v-modulos .lat .lat-pie small { color: #6b6257 !important; }
 .layout.v-modulos .lat .zoom-c button span { color: inherit !important; }
-.layout.v-modulos .lat .lat-pie b { color: #fff !important; }
+.layout.v-modulos .lat .lat-pie b { color: #1d1d1f !important; }
