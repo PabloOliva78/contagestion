@@ -3888,7 +3888,7 @@ export function crearModulos(c) {
     return undefined;
   }
   // manual = con un clic del usuario (puede pedir permiso); sin manual solo se lee si el navegador ya lo permite
-  async function d365Recoger(manual, forzar = false, soloPer = null, soloEmp = null) { // forzar: vuelve a leer también los archivos ya cargados
+  async function d365Recoger(manual, forzar = false, soloPer = null, soloEmp = null, soloFich = null) { // forzar: vuelve a leer también los archivos ya cargados
     if (d365Ocupado) return;
     d365Ocupado = true;
     try {
@@ -3918,6 +3918,7 @@ export function crearModulos(c) {
       try {
       for (const [n, h] of entradas) {
         if (h.kind !== 'file') continue;
+        if (soloFich && !soloFich.has(n)) continue; // «Cargar en la app» de una tarjeta: solo lo que ha descargado esa tarea
         // Intrastat de D365 (HER, ESP e HIS): D365_<SIGLA>_Intrastat_<AAAA-MM>.xlsx, o cualquier Excel con «Intrastat» y la sigla en el nombre
         if (/intrastat/i.test(n) && /\.xlsx?$/i.test(n) && !/^D365_[^_]+_(Repercutido|Soportado)_/i.test(n)) {
           const f = await h.getFile(), clave = `${n}|${f.lastModified}|${f.size}`;
@@ -3969,6 +3970,7 @@ export function crearModulos(c) {
             for (const [n, h] of pdfs) {
               const mC = /^D365_([^_]+)_Cuentas_.*\.pdf$/i.exec(n);
               if (h.kind !== 'file' || !mC) continue;
+              if (soloFich && !soloFich.has(n)) continue;
               const f = await h.getFile(), clave = `${n}|${f.lastModified}|${f.size}`;
               if (!forzar && hecho.has(clave) && !escribir) continue;
               const e = S.empresas.find((x) => String(x.siglas ?? '').toUpperCase() === mC[1].toUpperCase());
@@ -4000,6 +4002,7 @@ export function crearModulos(c) {
             for (const [n, h] of csvs) {
               const mS = /^SII_([^_]+)_(Emitidas|Recibidas)_(\d{4})-(\d{2})\.csv$/i.exec(n);
               if (h.kind !== 'file' || !mS) continue;
+              if (soloFich && !soloFich.has(n)) continue;
               const f = await h.getFile(), huella = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer()))].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 20), clave = `SII|${n}|${huella}`;
               if (!forzar && hecho.has(clave)) { siiSin++; continue; } // mismo contenido que la última carga: no hay facturas nuevas ni cambios
               if (soloPer && !soloPer.has(`${mS[3]}-${mS[4]}`)) continue; // solo los meses del periodo elegido
@@ -4023,6 +4026,7 @@ export function crearModulos(c) {
           for (const [n, h] of xs) {
             const mU = /^D365_([^_]+)_SumasSaldos_(\d{4})-(\d{2})\.xlsx$/i.exec(n);
             if (h.kind !== 'file' || !mU) continue;
+            if (soloFich && !soloFich.has(n)) continue;
             const f = await h.getFile(), clave = `${n}|${f.lastModified}|${f.size}`;
             if (!forzar && hecho.has(clave)) continue;
             if (soloPer && !soloPer.has(`${mU[2]}-${mU[3]}`)) continue;
@@ -5268,7 +5272,7 @@ export function crearModulos(c) {
       'm-ntsol': () => ntRehacer(d.id),
       'm-d365carpeta': () => d365Carpeta(d.c),
       'm-d365recoger': () => d365Recoger(true),
-      'm-d365recogerEmp': (d) => d365Recoger(true, false, null, d.emp), // solo los archivos de una empresa (botón de Ejecutar tareas)
+      'm-d365recogerEmp': (d) => d365Recoger(true, false, null, d.emp, new Set(String(d.fich ?? '').split('|').filter(Boolean))), // solo los archivos que descargó la tarea de esa tarjeta (Ejecutar tareas)
       'm-d365releer': () => d365Recoger(true, true, new Set(siiMeses().map((mm) => `${S.ejercicio}-${mm}`))),
       'm-librosrev': () => revisarLibros(),
       'm-new': () => formReg(d.m),
