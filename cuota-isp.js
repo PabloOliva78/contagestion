@@ -9,6 +9,15 @@ export const CUOTAS = {
 };
 const r2 = (x) => Math.round(x * 100) / 100;
 
+// Los apuntes que faltan (cuotas y liquidación ficticia) de las dos cuentas, para la conciliación con los libros. mayor: todo el extracto.
+export function apuntesQueFaltan(mayor, libro) {
+  const ext = mayor.filter((l) => String(l.digitos).startsWith('472'));
+  return Object.keys(CUOTAS).flatMap((k) => {
+    const propias = ext.filter((l) => (k === 'c472000' ? String(l.digitos).startsWith('4720') : l.digitos === CUOTAS[k].cuenta));
+    return ponerCuotaIsp(propias, libro, ext, k).filter((l) => String(l.firma ?? '').startsWith('isp:'));
+  });
+}
+
 // lineas: apuntes de la cuenta (extracto y a mano) · libro: libro de IVA soportado · extracto: apuntes de todas las 472 (dicen qué meses están cargados y
 // cuál es el asiento de liquidación, porque la 4722.0 puede venir entera a 0,00). Devuelve los apuntes de la cuenta con la cuota puesta.
 export function ponerCuotaIsp(lineas, libro, extracto = lineas, k = 'c472000') {

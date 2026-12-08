@@ -76,7 +76,7 @@ export function conciliarIva(lado, mayor, libro, ej, desde, hasta) {
     est: { ok: cuenta(['ok']), dif: cuenta(['dif']), libro: cuenta(['libro']), cta: cuenta(['cta']) } };
 }
 
-export function crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo, cargandoTxt, sinEmpresa, manuales }) {
+export function crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo, cargandoTxt, sinEmpresa, manuales, faltan }) {
   const E = { lado: '4720', todos: false, mas: 300, ult: null };
   const num = (v) => (Number(v) || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
   const fecha = (f) => String(f ?? '').split('-').reverse().join('/');
@@ -89,7 +89,8 @@ export function crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo,
     if (fer()) return '<p class="vacio">Esta conciliación no aplica a la empresa elegida.</p>';
     const M0 = grande('may-mov'), R = grande('fact-R'), F = grande('fact-E');
     if (!M0 || !R || !F) return cargandoTxt;
-    const M = manuales ? M0.concat(manuales()) : M0; // también las líneas metidas a mano o desde imagen / texto pegado (Información empresa)
+    const Mx = manuales ? M0.concat(manuales()) : M0; // también las líneas metidas a mano o desde imagen / texto pegado (Información empresa)
+    const puestos = faltan ? faltan(Mx, R) : [], M = Mx.concat(puestos); // lo que D365 deja a 0,00 (ISP e intracomunitarias): la cuota del libro, igual que en la cuenta
     const ej = Number(S.ejercicio), rg = rangoPeriodo(ej, S.periodo), lib = { 'fact-R': R, 'fact-E': F };
     const D = Object.fromEntries(Object.entries(LADOS).map(([k, L]) => [k, conciliarIva(k, M, lib[L.libro], ej, rg.desde, rg.hasta)]));
     // líneas del libro con cuota que no entran en ninguna cuenta, y subcuentas 472 / 477 que no se comparan: se avisa para que no se pierdan
@@ -119,6 +120,7 @@ export function crearIvaCuentas({ S, esc, render, empresa, grande, rangoPeriodo,
       ${fila('🟢 Cuadran', X.est.ok.n, num(X.est.ok.cuota), num(X.est.ok.imp), X.est.ok.dif)}
       ${['dif', 'libro', 'cta'].map((s) => fila(`${X.est[s].n ? '🔴' : '⚪'} ${TXT[s]}`, X.est[s].n, num(X.est[s].cuota), num(X.est[s].imp), X.est[s].dif)).join('')}
       <tr class="totano"><td><b>Total</b></td><td class="num"><b>${X.filas.length}</b></td><td class="num"><b>${num(X.tot.cuota)}</b></td><td class="num"><b>${num(X.tot.imp)}</b></td><td class="num${Math.abs(X.tot.dif) > MARGEN ? ' dif-ko' : ''}"><b>${num(X.tot.dif)}</b></td></tr></tbody></table></div>
+      ${(() => { const q = puestos.filter((l) => l.debe && L.es(String(l.digitos)) && l.fecha >= rg.desde && l.fecha <= rg.hasta); return q.length ? `<p class="hint">${q.length} asiento(s) de esta cuenta vienen a 0,00 de D365: la cuota (${num(q.reduce((s, l) => s + l.debe, 0))}) se ha traído del libro.</p>` : ''; })()}
       ${X.liq.n || X.aper.n ? `<p class="hint">Apartados de la comparación: ${X.liq.n} asiento(s) de liquidación del IVA (${num(X.liq.imp)}) y ${X.aper.n} apunte(s) de apertura o cierre (${num(X.aper.imp)}).</p>` : ''}</section>
       ${X.meses.length > 1 ? `<section class="dsec"><h3>Por meses · cuenta ${n}</h3><div class="wrap"><table class="tabla"><thead><tr><th>Mes</th><th>Cuota libro</th><th>Cuenta ${n}</th><th>Diferencia</th><th>Asientos a revisar</th></tr></thead><tbody>
         ${X.meses.map((m) => `<tr><td>${m.mes.slice(5)}/${m.mes.slice(0, 4)}</td><td class="num">${num(m.cuota)}</td><td class="num">${num(m.imp)}</td><td class="num${Math.abs(m.dif) > MARGEN ? ' dif-ko' : ''}">${num(m.dif)}</td><td class="num">${m.mal}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
