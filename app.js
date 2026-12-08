@@ -1,4 +1,5 @@
 import { crearVistaModulos } from './vista-modulos.js?v=665';
+import { activarModelosAeat } from './modelos-aeat.js?v=670';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=600';
 import { sinFrecuencias } from './tipos.js?v=618';
 import { crearModulos } from './modulos.js?v=668';
@@ -29,6 +30,7 @@ setInterval?.(async () => {
   if (data?.session) await db.auth.signOut();
 }, 30000)?.unref?.();
 const root = document.getElementById('app');
+activarModelosAeat(root);
 
 const AREAS = { fiscal: 'Fiscal', contable: 'Contable', laboral: 'Laboral', mercantil: 'Registro Mercantil' };
 const ESTADOS = { pendiente: 'Pendiente', en_curso: 'En curso', presentado: 'Presentado' };
