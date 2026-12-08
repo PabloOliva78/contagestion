@@ -446,9 +446,9 @@ export function crearModelos2(c) {
       </tbody></table>
       <p class="leyenda" style="margin:8px 0 0">Claves: E entregas intracomunitarias de bienes · A adquisiciones intracomunitarias de bienes · T operaciones triangulares · S prestaciones intracomunitarias de servicios · I adquisiciones intracomunitarias de servicios.</p>`
       : '<p class="leyenda">No hay operaciones intracomunitarias en el periodo.</p>';
-    const fact = m.ops.length ? `<div class="lst-scroll" style="max-height:480px"><table class="t349-t aud"><thead><tr><th>Clave</th><th>Libro</th><th>Fecha</th><th>Factura</th><th>País</th><th>NIF</th><th>Nombre</th><th>Código impuesto</th><th>Base imponible</th></tr></thead><tbody>
-      ${m.ops.map((o) => o.lineas.slice().sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || ''))).map((l) => `<tr><td class="c"><b>${o.clave}</b></td><td>${l.side === 'rep' ? 'Emitida' : 'Recibida'}</td><td class="c">${fdateIso(l.fecha)}</td><td>${esc(l.factura || '')}</td><td class="c">${esc(o.pais)}</td><td>${esc(l.nif || '')}</td><td>${esc(l.nombre || '')}</td><td>${esc(l.tipoop || '')}</td><td class="n">${money(l.base)}</td></tr>`).join('')
-        + `<tr class="totano"><td colspan="8">Total ${o.clave} · ${esc(o.nombre)} (${o.n} factura${o.n > 1 ? 's' : ''})</td><td class="n">${money(o.base)}</td></tr>`).join('')}
+    const fact = m.ops.length || m.rect.length ? `<div class="lst-scroll" style="max-height:480px"><table class="t349-t aud"><thead><tr><th>Clave</th><th>Libro</th><th>Fecha</th><th>Factura</th><th>País</th><th>NIF</th><th>Nombre</th><th>Código impuesto</th><th>Base imponible</th></tr></thead><tbody>
+      ${[...m.ops, ...m.rect].map((o) => o.lineas.slice().sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || ''))).map((l) => `<tr><td class="c"><b>${o.clave}</b></td><td>${l.side === 'rep' ? 'Emitida' : 'Recibida'}</td><td class="c">${fdateIso(l.fecha)}</td><td>${esc(l.factura || '')}</td><td class="c">${esc(o.pais)}</td><td>${esc(l.nif || '')}</td><td>${esc(l.nombre || '')}</td><td>${esc(l.tipoop || '')}</td><td class="n">${money(l.base)}</td></tr>`).join('')
+        + `<tr class="totano"><td colspan="8">${m.rect.includes(o) ? 'Rectificación' : 'Total'} ${o.clave} · ${esc(o.nombre)} (${o.n} factura${o.n > 1 ? 's' : ''})</td><td class="n">${money(o.base)}</td></tr>`).join('')}
       </tbody></table></div>` : '';
     return `${avisos(m.avisos)}<p class="hint">Se agrupa por país, NIF comunitario y clave. Las facturas con NIF de otro Estado miembro se detectan solas; el resto depende del código de impuesto del libro de IVA.</p>
       <div class="f303 t349"><div class="f303-top"><div class="ag"><b>Agencia Tributaria</b><small>Borrador para transcribir en la Sede Electrónica</small></div>
@@ -462,7 +462,7 @@ export function crearModelos2(c) {
       ${fila('Número total de operadores intracomunitarios con rectificaciones', caja(m.nRect || 0))}
       ${fila('Facturas negativas del periodo (rectificaciones) <span class="man-lbl">el importe a declarar es la base rectificada, ver «Fichero .txt»</span>', caja(money(m.totRect || 0)))}
       ${sec('Relación de operadores intracomunitarios')}<div class="t349-b">${rel}</div>
-      ${m.ops.length ? `${sec('Facturas incluidas en la declaración')}<div class="t349-b">${fact}</div>` : ''}</div>`;
+      ${fact ? `${sec('Facturas incluidas en la declaración')}<div class="t349-b">${fact}</div>` : ''}</div>`;
   }
   const tabs = {
     mod349: ['Modelo 349', 'Intracomunitarias', vista349],

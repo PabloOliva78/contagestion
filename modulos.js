@@ -7,7 +7,7 @@ import { clasificar, nifDe, lineasPagina, leerCenso, leerActividades, leerObliga
 import { CAB_SII } from './siicab.js?v=1';
 import { crearRegistral } from './registral.js?v=15';
 import { crearModelos } from './modelos.js?v=680';
-import { crearModelos2 } from './modelos2.js?v=14';
+import { crearModelos2 } from './modelos2.js?v=15';
 import { crearModelos3 } from './modelos3.js?v=6';
 import { crearCierre } from './cierre.js?v=630';
 import { crearIvaCuentas } from './iva-cuentas.js?v=679';
