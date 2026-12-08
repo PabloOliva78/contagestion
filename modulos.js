@@ -3883,7 +3883,6 @@ export function crearModulos(c) {
       if (cual === 'otra') d365O = h; else d365H = h;
       await idbD365('readwrite', (s) => s.put(h, cual === 'otra' ? 'otra' : 'carpeta'));
       d365Msg = `Carpeta ${cual === 'otra' ? 'adicional' : 'de exportaciones'}: ${h.name}`; render();
-      return d365Recoger(true);
     } catch (err) { if (err?.name !== 'AbortError') alert(err.name === 'SecurityError' || /system|sistema/i.test(err.message) ? 'Chrome no deja elegir la carpeta Descargas entera: crea una subcarpeta dentro (por ejemplo «D365») y elige esa.' : err.message); }
     return undefined;
   }
@@ -3893,20 +3892,19 @@ export function crearModulos(c) {
     d365Ocupado = true;
     try {
       d365H ??= await idbD365('readonly', (s) => s.get('carpeta')).catch(() => null);
-      d365O ??= await idbD365('readonly', (s) => s.get('otra')).catch(() => null);
       const carpetas = [];
-      for (const h of [d365H, d365O].filter(Boolean)) {
+      for (const h of [d365H].filter(Boolean)) {
         let perm = 'prompt';
         try { perm = await h.queryPermission({ mode: 'read' }); if (perm !== 'granted' && manual) perm = await h.requestPermission({ mode: 'read' }); } catch { /* sin permiso */ }
-        if (perm === 'granted') carpetas.push(h); else if (manual) { d365Msg = `Sin permiso para leer ${h.name}: pulsa «Recoger ahora» y acepta.`; render(); }
+        if (perm === 'granted') carpetas.push(h); else if (manual) { d365Msg = `Sin permiso para leer ${h.name}: vuelve a pulsar «Cargar en la app» y acepta.`; render(); }
       }
-      if (!d365H && !d365O) { if (manual) { d365Msg = 'Elige primero la carpeta de exportaciones de D365.'; render(); } return; }
+      if (!d365H) { if (manual) { d365Msg = 'Elige primero la carpeta de exportaciones de D365.'; render(); } return; }
       if (!carpetas.length) return;
       let cfgTxt = '';
       if (carpetas.includes(d365H)) {
         await d365CfgSembrar(d365H);
         const nCfg = await d365CfgVolcar(d365H, manual);
-        cfgTxt = nCfg > 0 ? ` · config.json actualizado con ${nCfg} empresa${nCfg > 1 ? 's' : ''}` : nCfg < 0 ? ' · sin permiso de escritura: config.json no se ha actualizado (pulsa «Recoger ahora» y elige «Editar archivos»)' : '';
+        cfgTxt = nCfg > 0 ? ` · config.json actualizado con ${nCfg} empresa${nCfg > 1 ? 's' : ''}` : nCfg < 0 ? ' · sin permiso de escritura: config.json no se ha actualizado (vuelve a pulsar «Cargar en la app» y elige «Editar archivos»)' : '';
         d365Est = await d365EstadoLeer(d365H); render();
       }
       const hecho = d365Hecho(), omit = [], tocadas = new Set(), intr = []; let cargados = 0;
@@ -3986,7 +3984,7 @@ export function crearModulos(c) {
             else for (const [, clave] of hechos) hecho.add(clave); // ContaGestión no borra los PDF: la web anterior también los lee
           } finally { lote = null; }
           if (borrados) cuentasTxt.push(`${borrados} PDF borrado${borrados > 1 ? 's' : ''} de la carpeta (la información ya está en las cuentas)`);
-          if (sinBorrar) cuentasTxt.push(`${sinBorrar} PDF sin borrar (falta permiso de escritura en la carpeta: pulsa «Recoger ahora» y elige «Editar archivos»)`);
+          if (sinBorrar) cuentasTxt.push(`${sinBorrar} PDF sin borrar (falta permiso de escritura en la carpeta: vuelve a pulsar «Cargar en la app» y elige «Editar archivos»)`);
         } catch { /* aún no hay carpeta «cuentas» */ }
       }
       // CSV de los libros registro del SII (subcarpeta «sii»: SII_<SIGLA>_<Emitidas|Recibidas>_<AAAA-MM>.csv, de la tarea «SII · libros registro»): se cargan en la empresa de la sigla (o del CIF), sin duplicar
@@ -4200,11 +4198,10 @@ export function crearModulos(c) {
       + (pend.length ? `<div class="dash-g">${pend.map((f) => tarjeta('liq', /^\d+$/.test(f.mod) ? 'Modelo ' + f.mod : f.mod, `<div class="dash-v">${g(f.imp)}</div><div class="dash-s">${esc(f.per)}</div><div class="dash-s">${nd('Sin presentar')}</div>`)).join('')}</div><p class="hint">${pend.length} liquidación(es) sin marcar como presentadas.</p>`
         : `<div class="dash-g">${tarjeta('liq', 'Liquidaciones del periodo', `<div class="dash-v">✓</div><div class="dash-s">&nbsp;</div><div class="dash-s">${ok('Todas presentadas')}</div>`)}</div>`);
     const lq = meses.map((mm) => `${ej}-${mm}`), setL = new Set(S.registros.find((r) => r.tipo === 'liqiva' && r.empresa_id === S.sel)?.datos?.meses ?? []), liqHecha = !!p && lq.every((m) => setL.has(m));
-    const cfgD = liqReg(S.sel)?.datos ?? {}, ultimos = (cfgD.meses ?? []).slice(-6);
+    
     return `<div class="inicio"><section class="dsec"><h3>Libros de IVA · ${esc(e.nombre)}</h3><div class="d-fila">
-        ${ed && p ? `<label title="Marcado: ese mes no se vuelve a cargar desde D365."><input type="checkbox" data-d365liq="${lq.join(',')}"${liqHecha ? ' checked' : ''}> <b>Liquidación de IVA hecha · ${esc(per)}</b></label>` : ''}
-        <span class="dash-s">Exportaciones de D365: guárdalas en <b>${esc(d365H?.name ?? 'LIBROS IVA D365')}</b>${ed ? ` <button class="small" data-act="m-d365carpeta" data-c="carpeta" title="Elige la carpeta G:\\Mi unidad\\LIBROS IVA D365">${d365H ? 'Cambiar carpeta…' : 'Elegir carpeta…'}</button>${d365O ? ` y <b>${esc(d365O.name)}</b>` : ''} <button class="small" data-act="m-d365carpeta" data-c="otra" title="Otra carpeta más, por ejemplo una subcarpeta de Descargas">${d365O ? 'Cambiar otra carpeta…' : 'Otra carpeta…'}</button> <button class="small" data-act="m-d365recoger">Recoger ahora</button> <button class="small" data-act="m-d365releer" title="Vuelve a leer los libros del periodo elegido, también los ya cargados (no toca otros periodos)">Releer periodo</button> <button class="small" data-act="m-librosrev" title="Revisa los libros ya cargados del periodo elegido: pasa las S.UE.* al soportado y las S.NC.ISP.A al repercutido, sin leer archivos">Revisar libros</button>` : ''}</span>
-        ${ultimos.length ? `<span class="dash-s">Liquidados: ${esc(ultimos.join(', '))}</span>` : ''}</div>
+        ${ed && p ? `<label title="Marcado: los libros de IVA, el SII y los modelos de ese periodo quedan bloqueados."><input type="checkbox" data-d365liq="${lq.join(',')}"${liqHecha ? ' checked' : ''}> <b>Liquidación de IVA hecha · ${esc(per)}</b></label>` : ''}
+        <span class="dash-s">Carpeta donde se guarda: <b>${esc(d365H?.name ?? 'LIBROS IVA D365')}</b>${ed ? ` <button class="small" data-act="m-d365carpeta" data-c="carpeta" title="Elige la carpeta G:\\Mi unidad\\LIBROS IVA D365">${d365H ? 'Cambiar carpeta…' : 'Elegir carpeta…'}</button>` : ''}</span></div>
         ${d365Est?.aviso ? `<div class="d-fila"><span class="d-ko">⚠ ${esc(d365Est.aviso)}</span></div>` : d365Est?.ultima ? `<div class="d-fila"><span class="dash-s">Última descarga de D365: ${esc(new Date(d365Est.ultima.fecha).toLocaleString('es-ES'))} · semana ${esc(d365Est.ultima.semana)} · sin errores</span></div>` : ''}
         ${d365Msg ? (d365MsgVisto = true, `<div class="d-fila"><span class="dash-s">${esc(d365Msg)}</span></div>`) : ''}</section>
       <section class="dsec"><h3>Impuestos del periodo · ${esc(per)}</h3>${p ? `<div class="dash-g">${imps.join('') || '<p class="hint">Sin datos de impuestos en este periodo.</p>'}</div>` : '<p class="hint">Elige un mes o un trimestre en Periodo.</p>'}</section>

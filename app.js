@@ -1,8 +1,9 @@
+import { ponerCandado } from './candado.js?v=673';
 import { crearVistaModulos } from './vista-modulos.js?v=665';
 import { activarModelosAeat } from './modelos-aeat.js?v=670';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=600';
 import { sinFrecuencias } from './tipos.js?v=618';
-import { crearModulos } from './modulos.js?v=672';
+import { crearModulos } from './modulos.js?v=673';
 
 const limpiarCache = () => window.cliente?.olvidar(); // borra la copia local de las bases
 // Restos de las cachés de la versión anterior
@@ -11,7 +12,7 @@ import { activarRedimension, activarCajas, activarAlineacion, activarImprimir } 
 import { crearHistorial } from './historial.js?v=609';
 import { crearCopia } from './copia.js?v=611';
 import { crearTareas } from './tareas.js?v=662';
-import { crearLanzar } from './lanzar.js?v=669';
+import { crearLanzar } from './lanzar.js?v=673';
 import { crearExplicaciones } from './explicaciones.js?v=2';
 import { crearReglas } from './reglas.js?v=1';
 import { activarSubrayadoManual } from './subrayadoman.js?v=5';
@@ -19,6 +20,10 @@ import { activarExportar, activarAvisoSesion } from './herramientas.js?v=6';
 
 // La sesión vive solo en la pestaña (sessionStorage): al abrir una nueva sesión del navegador vuelve a pedir usuario y contraseña
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storage: window.sessionStorage, persistSession: true, autoRefreshToken: true } });
+// «Liquidación de IVA hecha»: los meses marcados quedan bloqueados (candado.js)
+let avisoCandado = null;
+ponerCandado(db, (emp) => new Set(S.registros.find((r) => r.tipo === 'liqiva' && r.empresa_id === emp)?.datos?.meses ?? []),
+  (texto) => { clearTimeout(avisoCandado); avisoCandado = setTimeout(() => { render(); alert(texto); }, 400); });
 // ...y se cierra tras 30 minutos sin tocar nada (o cuando el usuario la cierra)
 const INACTIVIDAD_MS = 30 * 60 * 1000;
 let ultimaActividad = Date.now();
