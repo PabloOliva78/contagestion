@@ -11,6 +11,7 @@ import { crearModelos2 } from './modelos2.js?v=14';
 import { crearModelos3 } from './modelos3.js?v=6';
 import { crearCierre } from './cierre.js?v=630';
 import { crearIvaCuentas } from './iva-cuentas.js?v=641';
+import { ponerCuotaIsp } from './cuota-isp.js?v=675';
 import { crearExpediente } from './expediente.js?v=1';
 import { crearRequerim } from './requerim.js?v=1';
 import { crearEspejo } from './espejo.js?v=624';
@@ -3119,7 +3120,12 @@ export function crearModulos(c) {
     const quit = cfg.quit ?? {}, ovs = cfg.ov ?? {};
     const originales = M.map((l) => ({ ...l, firma: firma(l) })).filter((l) => !quit[l.firma]).map((l) => { const o = ovs[l.firma]; return o ? { ...l, ...o, digitos: l.digitos, editado: Object.keys(o) } : l; });
     const manuales = manualesDe(cfg);
-    const todos = [...originales, ...manuales].filter((l) => casaCta(pref, l.digitos)).map((l) => ({ ...l, ms: Date.parse(l.fecha) }))
+    let lineas = [...originales, ...manuales].filter((l) => casaCta(pref, l.digitos));
+    if (k === 'c472000') { // inversión del sujeto pasivo: D365 la deja a 0,00 y la cuota se trae del libro soportado
+      const libro = grande('fact-R');
+      if (libro) lineas = ponerCuotaIsp(lineas, libro).filter((l) => !quit[l.firma]).map((l) => (l.firma.startsWith('isp:') && ovs[l.firma] ? { ...l, ...ovs[l.firma], digitos: l.digitos, editado: Object.keys(ovs[l.firma]) } : l));
+    }
+    const todos = lineas.map((l) => ({ ...l, ms: Date.parse(l.fecha) }))
       .sort((a, b) => a.ms - b.ms || String(a.asiento).localeCompare(String(b.asiento)));
     todos.forEach((l) => { l._tipo = cfg.clases?.[`${k}§${l.firma}`] ?? C.tipo(String(l.asiento || '').trim().toUpperCase(), !!l.debe, !!l.haber, sigla); });
     const ambito = cfg.ambito?.[k] || 'todo';
