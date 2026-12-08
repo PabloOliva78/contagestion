@@ -814,7 +814,7 @@ export function crearModelos(c) {
     const tot = [0, 0, 0, 0, 0, 0];
     // regla: en cada mes el Intrastat no debe ser mayor que el 349 del mismo mes (más la tolerancia)
     let nMayor = 0;
-    const mayor = '<b class="dif-ko" style="color:#a4161a;background:#fde7e7;padding:1px 6px;border-radius:3px;display:block;margin-top:2px" title="En este mes el Intrastat supera al 349">Intrastat &gt; 349</b>';
+    const mayor = '<b class="dif-ko" style="color:#a4161a;background:#fde7e7;padding:1px 6px;border-radius:3px;margin-left:4px" title="En este mes el Intrastat supera al 349">Intrastat &gt; 349</b>';
     const filasRes = Array.from({ length: 12 }, (_, i) => {
       const m = i + 1;
       const iE = r2(O.filter((o) => o.anio === ej && o.mes === m && o.flujoConc === 'Expedición').reduce((s, o) => s + o.impConc, 0));
@@ -826,8 +826,8 @@ export function crearModelos(c) {
       const dE = r2(iE - mE), dI = r2(iI - mI);
       [iE, mE, dE, iI, mI, dI].forEach((v, k) => { tot[k] = r2(tot[k] + v); });
       const exE = dE > tol, exI = dI > tol; if (exE) nMayor++; if (exI) nMayor++;
-      return { mes: MES_L[i].toUpperCase(), e: `<td class="n">${guion(iE)}</td><td class="n">${guion(mE)}</td><td class="n ${Math.abs(dE) > tol ? 'dif-ko' : ''}">${guion(dE)}</td><td class="c">${est(iE, mE, dE)}${exE ? mayor : ''}</td>`,
-        i: `<td class="n">${guion(iI)}</td><td class="n">${guion(mI)}</td><td class="n ${Math.abs(dI) > tol ? 'dif-ko' : ''}">${guion(dI)}</td><td class="c">${est(iI, mI, dI)}${exI ? mayor : ''}</td>` };
+      return { mes: MES_L[i].toUpperCase(), e: `<td class="n">${guion(iE)}</td><td class="n">${guion(mE)}</td><td class="n ${Math.abs(dE) > tol ? 'dif-ko' : ''}">${guion(dE)}</td><td class="c" style="white-space:nowrap">${est(iE, mE, dE)}${exE ? mayor : ''}</td>`,
+        i: `<td class="n">${guion(iI)}</td><td class="n">${guion(mI)}</td><td class="n ${Math.abs(dI) > tol ? 'dif-ko' : ''}">${guion(dI)}</td><td class="c" style="white-space:nowrap">${est(iI, mI, dI)}${exI ? mayor : ''}</td>` };
     });
     const avisoMayor = nMayor ? `<div class="aviso"><p>✖ El Intrastat supera al 349 en ${nMayor} comprobación(es) mensual(es) (marcadas «Intrastat &gt; 349»). Cada mes el Intrastat no debe ser mayor que el 349: revisa facturas sin declarar en el 349, anticipos (R.UE.VA) o líneas del Intrastat de más.</p></div>` : '<p class="hint" style="color:#1a7f37">✓ En ningún mes el Intrastat supera al 349.</p>';
     // cada bloque en su globo (Periodo, Expediciones e Introducciones), como en la conciliación 303; las columnas se ensanchan arrastrando el borde de la cabecera
