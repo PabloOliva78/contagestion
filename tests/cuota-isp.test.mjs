@@ -19,3 +19,9 @@ test('liquidación ficticia por las cuotas puestas, solo en meses liquidados', (
   assert.deepEqual([f.asiento, f.fecha, f.haber, f.firma], ['HER-4690', '2026-11-30', 82, 'isp:liq:2026-11']);
   assert.equal(ponerCuotaIsp([may('HER-110000001', 21)], [lib('HER-110000002', 'S.ISP.NR', 80)]).length, 2);
 });
+
+test('intracomunitarias en la 4722.0, aunque la cuenta venga vacía', () => {
+  const ext = [may('HER-110000001', 21), { fecha: '2026-11-30', asiento: 'HER-4690', debe: 0, haber: 21, firma: 'l' }];
+  const r = ponerCuotaIsp([], [lib('HER-110000002', 'S.UE.NR', 80), lib('HER-110000003', 'S.ISP.NR', 5)], ext, 'c472200');
+  assert.deepEqual(r.map((l) => [l.cuenta, l.debe, l.haber, l.firma]), [['472200000', 80, 0, 'isp:ue:110000002'], ['472200000', 0, 80, 'isp:ue:liq:2026-11']]);
+});
