@@ -53,7 +53,7 @@ export function ponerCandado(db, cerrados, avisar) {
     const protegidos = new Set();
     if (op === 'insert') {
       for (const r of [arg].flat()) if (vigilado(r.tipo)) proteger(cerrados(r.empresa_id), r.tipo, r.ejercicio, null, r.datos).forEach((m) => protegidos.add(m));
-    } else if (op === 'delete' || arg?.datos) {
+    } else if (op === 'delete' || (arg?.datos && (!arg.tipo || vigilado(arg.tipo)))) {
       const filtros = pasos.filter(([m]) => m === 'eq' || m === 'in' || m === 'is');
       const { data, error } = await aplicar(desde('registros').select('id,empresa_id,tipo,ejercicio'), filtros);
       if (error) return { data: null, error };

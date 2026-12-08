@@ -3005,15 +3005,40 @@ export function crearModulos(c) {
   // El cambio se ve AL MOMENTO (se aplica en memoria y se redibuja) y se guarda después, en segundo plano y de uno en uno; si hay varios seguidos
   // (p. ej. marcar «Sí» en varias líneas), el último guardado lleva todos. Ya no se recarga todo tras cada cambio.
   const ctaSucio = new Set();
-  function guardarCta(mut) {
+  // Extractos enormes (4720.0 / 4770.0 con todo el extracto: decenas de miles de líneas): redibujarlos por cada celda tardaba muchos segundos y se perdía el cursor.
+  // En ese caso se cambia solo lo tocado en pantalla y se guarda cuando se deja de escribir.
+  let ctaEspera = null, ctaPend = null;
+  const ctaGrande = () => (ctaVis?.length ?? 0) > 200;
+  window.addEventListener?.('beforeunload', (ev) => { if (ctaPend) { ctaPend(); ev.preventDefault(); ev.returnValue = ''; } });
+  const celdaCta = (tipo, id) => document.querySelector(`input[data-cta="${tipo}"][data-id="${CSS.escape(id)}"]`);
+  function ponerCelda(id, campo, v) {
+    const el = celdaCta('ov', id); if (!el) return;
+    const importe = campo === 'debe' || campo === 'haber';
+    const antes = importe && el.defaultValue.trim() !== '' ? parseES(el.defaultValue) : 0;
+    const texto = importe ? (v ? fnum(v) : '') : v;
+    el.value = texto; el.defaultValue = texto; el.classList.add('ed');
+    const d = importe ? (campo === 'debe' ? 1 : -1) * ((v || 0) - antes) : 0;
+    if (Math.abs(d) < 0.005) return;
+    for (let tr = el.closest('tr'); tr; tr = tr.nextElementSibling) { // el saldo acumulado cambia desde esa línea hacia abajo
+      const td = tr.cells[5]; if (!td || !tr.querySelector('input[data-cta="ov"]')) continue;
+      const s = Math.round((parseES(td.textContent) + d) * 100) / 100;
+      td.textContent = fnum(s); td.style.color = s < 0 ? '#a32b2b' : 'inherit';
+    }
+  }
+  function ponerMarca(firma, valor) {
+    const el = document.querySelector(`input[data-cta="comp"][data-id="${CSS.escape(firma)}"]`), tr = el?.closest('tr'); if (!tr) return;
+    tr.querySelectorAll('input[data-cta="comp"]').forEach((c) => { c.checked = c.dataset.v === valor; });
+    tr.classList.toggle('cf-ok', valor === 'Sí'); tr.classList.toggle('cf-ko', valor === 'No');
+  }
+  function guardarCta(mut, pintar = true) {
     const emp = S.sel;
     let reg = ctaCfgReg();
     if (!reg) { reg = { id: crypto.randomUUID(), empresa_id: emp, tipo: 'ctacfg', ejercicio: null, datos: {}, _nuevo: true }; S.registros.push(reg); }
     const datos = {}; for (const [kk, v] of Object.entries(reg.datos ?? {})) datos[kk] = kk === 'lineas' && Array.isArray(v) ? v.slice() : JSON.parse(JSON.stringify(v)); // las líneas a mano (decenas de miles) no se copian una a una en cada cambio
     mut(datos); reg.datos = datos;
     ctaSucio.add(emp);
-    render();
-    return enSerie(async () => {
+    if (pintar) render();
+    const guardar = () => enSerie(async () => {
       if (!ctaSucio.has(emp)) return; // un guardado posterior ya llevó todos los cambios
       ctaSucio.delete(emp);
       const r = S.registros.find((x) => x.tipo === 'ctacfg' && x.empresa_id === emp);
@@ -3023,6 +3048,11 @@ export function crearModulos(c) {
       if (err) { ctaSucio.add(emp); alert(`No se ha podido guardar el último cambio: ${err}`); return; }
       if (r._nuevo) { r._nuevo = false; await cargar(); render(); } // la primera vez se resincroniza con la base de datos
     });
+    clearTimeout(ctaEspera); ctaPend = null;
+    if (pintar) return guardar();
+    ctaPend = () => { clearTimeout(ctaEspera); ctaPend = null; return guardar(); };
+    ctaEspera = setTimeout(() => ctaPend?.(), 2500);
+    return undefined;
   }
   const setIn = (o, ...ruta) => { const v = ruta.pop(), k = ruta.pop(); let c = o; ruta.forEach((r) => { c = c[r] ??= {}; }); if (v === '' || v == null) delete c[k]; else c[k] = v; };
   function accionCta(tipo, id, valor) {
@@ -3032,13 +3062,19 @@ export function crearModulos(c) {
     if (tipo === 'balance') return guardarCta((d) => setIn(d, 'balance', a, valor.trim() === '' ? '' : parseES(valor)));
     if (tipo === 'res') { const [kk, pk, cn] = id.split('§'); return guardarCta((d) => setIn(d, 'res', kk, pk, cn, valor.trim() === '' ? '' : parseES(valor))); }
     if (tipo === 'manual') return guardarCta((d) => setIn(d, 'manual', a, b, valor.trim() === '' ? '' : parseES(valor)));
-    if (tipo === 'comp') return guardarCta((d) => setIn(d, 'comp', a, valor));
+    if (tipo === 'comp') {
+      const aqui = ctaGrande() && !['pend', 'Sí', 'No'].includes(ctaFil.comp);
+      if (aqui) ponerMarca(a, valor);
+      return guardarCta((d) => setIn(d, 'comp', a, valor), !aqui);
+    }
     if (tipo === 'clase') return guardarCta((d) => setIn(d, 'clases', id, valor));
     if (tipo === 'compvis') return guardarCta((d) => { (ctaVis ?? []).forEach((f) => setIn(d, 'comp', f, 'Sí')); });
     if (tipo === 'ov') {
       const v = b === 'fecha' ? fIsoCta(valor) : b === 'debe' || b === 'haber' ? (valor.trim() === '' ? 0 : parseES(valor)) : valor.trim();
       if (b === 'fecha' && !v) return void alert('Fecha no válida: escríbela como dd/mm/aaaa.');
-      return guardarCta((d) => { if (a.startsWith('m:')) { const l = (d.lineas ?? []).find((x) => `m:${x.id}` === a); if (l) l[b] = v; } else ((d.ov ??= {})[a] ??= {})[b] = v; });
+      const aqui = ctaGrande() && b !== 'fecha'; // al cambiar la fecha la línea cambia de sitio: ahí sí se redibuja
+      if (aqui) ponerCelda(id, b, v);
+      return guardarCta((d) => { if (a.startsWith('m:')) { const l = (d.lineas ?? []).find((x) => `m:${x.id}` === a); if (l) l[b] = v; } else ((d.ov ??= {})[a] ??= {})[b] = v; }, !aqui);
     }
     if (tipo === 'quit') return guardarCta((d) => { if (id.startsWith('m:')) d.lineas = (d.lineas ?? []).filter((x) => `m:${x.id}` !== id); else (d.quit ??= {})[id] = 1; });
     if (tipo === 'nv') { ctaNueva = { ...(ctaNueva ?? {}), [id]: valor }; return undefined; }
