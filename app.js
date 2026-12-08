@@ -10,7 +10,7 @@ import { activarRedimension, activarCajas, activarAlineacion, activarImprimir } 
 import { crearHistorial } from './historial.js?v=609';
 import { crearCopia } from './copia.js?v=611';
 import { crearTareas } from './tareas.js?v=662';
-import { crearLanzar } from './lanzar.js?v=668';
+import { crearLanzar } from './lanzar.js?v=669';
 import { crearExplicaciones } from './explicaciones.js?v=2';
 import { crearReglas } from './reglas.js?v=1';
 import { activarSubrayadoManual } from './subrayadoman.js?v=5';
