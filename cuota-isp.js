@@ -21,6 +21,14 @@ export function ponerCuotaIsp(lineas, libro) {
     fecha: g.fecha, cuenta: '472000000', digitos: '472000000', asiento: g.asiento, desc: `Cuota ISP traída del libro · ${g.nombre}`.trim(),
     debe: r2(g.cuota), haber: 0, firma: `isp:${k}`, editado: ['debe'],
   }));
+  // y su liquidación ficticia, igual que la que ya tiene la cuenta: al haber, por el importe de esas cuotas, en los meses ya liquidados
+  const liquidacion = new Map(lineas.filter((l) => l.haber > 0 && /^[A-Z]{2,4}-\d{1,6}$/.test(String(l.asiento))).map((l) => [String(l.fecha).slice(0, 7), l]));
+  const porMes = new Map();
+  for (const l of nuevas) { const m = String(l.fecha).slice(0, 7); porMes.set(m, (porMes.get(m) ?? 0) + l.debe); }
+  const ficticias = [...porMes].filter(([m, imp]) => liquidacion.has(m) && Math.abs(imp) >= 0.005).map(([m, imp]) => ({
+    fecha: liquidacion.get(m).fecha, cuenta: '472000000', digitos: '472000000', asiento: liquidacion.get(m).asiento, desc: 'Liquidación de IVA ficticia · cuotas ISP',
+    debe: 0, haber: r2(imp), firma: `isp:liq:${m}`, editado: ['haber'],
+  }));
   const puestos = new Set(nuevas.map((l) => claveAsiento(l.asiento)));
-  return lineas.filter((l) => l.debe || l.haber || !puestos.has(claveAsiento(l.asiento))).concat(nuevas); // si el apunte a 0,00 estaba en el extracto, se sustituye
+  return lineas.filter((l) => l.debe || l.haber || !puestos.has(claveAsiento(l.asiento))).concat(nuevas, ficticias); // si el apunte a 0,00 estaba en el extracto, se sustituye
 }

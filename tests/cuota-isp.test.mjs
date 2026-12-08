@@ -11,3 +11,11 @@ test('pone la cuota del libro solo donde no la hay', () => {
     lib('HER-5', 'S.NC.NR', 9), lib('HER-6', 'S.ISP.NR', 7, '2026-10-01')]);
   assert.deepEqual(r.map((l) => [l.asiento, l.debe]), [['HER-1', 21], ['HER-3', 5], ['HER-2', 82], ['HER-4', 4.21]]);
 });
+
+test('liquidación ficticia por las cuotas puestas, solo en meses liquidados', () => {
+  const liq = { fecha: '2026-11-30', asiento: 'HER-4690', debe: 0, haber: 21, firma: 'l' };
+  const r = ponerCuotaIsp([may('HER-110000001', 21), liq], [lib('HER-110000002', 'S.ISP.NR', 80), lib('HER-110000003', 'S.ISP.RD', 2)]);
+  const f = r.at(-1);
+  assert.deepEqual([f.asiento, f.fecha, f.haber, f.firma], ['HER-4690', '2026-11-30', 82, 'isp:liq:2026-11']);
+  assert.equal(ponerCuotaIsp([may('HER-110000001', 21)], [lib('HER-110000002', 'S.ISP.NR', 80)]).length, 2);
+});
