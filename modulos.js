@@ -3813,7 +3813,7 @@ export function crearModulos(c) {
       for (const e of S.empresas) {
         const d = liqReg(e.id)?.datos;
         if (!e.cif || !d) continue;
-        const nuevo = { auto: !!d.auto, liquidados: d.meses ?? [], tipo: tipoEn(e, new Date(Date.now() - 20 * 864e5).getFullYear()) ?? '' }; // tipo GE/PYME del año del mes que se descarga: las pymes sacan el libro del trimestre entero
+        const nuevo = { auto: false, liquidados: d.meses ?? [], tipo: tipoEn(e, new Date(Date.now() - 20 * 864e5).getFullYear()) ?? '' }; // tipo GE/PYME del año del mes que se descarga: las pymes sacan el libro del trimestre entero
         if (JSON.stringify(j.empresas[e.cif]) !== JSON.stringify(nuevo)) { j.empresas[e.cif] = nuevo; n++; }
       }
       if (!n) return 0;
@@ -3829,15 +3829,15 @@ export function crearModulos(c) {
     if (h) { try { permiso = (await h.queryPermission({ mode: 'readwrite' })) === 'granted' || (await h.requestPermission({ mode: 'readwrite' })) === 'granted'; } catch { /* sin permiso */ } }
     if (h && permiso) await d365CfgSembrar(h); // antes de cambiar nada, trae lo que ya tenía el archivo
     await liqGuardar(S.sel, mut);
-    if (!h) d365Msg = 'Elige la carpeta de D365 («Elegir carpeta…») para que la tarea de los lunes vea este cambio.';
-    else if (!permiso) d365Msg = 'Sin permiso de escritura en la carpeta de D365: la tarea de los lunes no verá este cambio.';
+    if (!h) d365Msg = 'Elige la carpeta de D365 («Elegir carpeta…») para que las tareas de D365 vean este cambio.';
+    else if (!permiso) d365Msg = 'Sin permiso de escritura en la carpeta de D365: las tareas de D365 no verán este cambio.';
     else {
       try {
         const j = (await d365CfgLeer(h)) ?? { empresas: {} }, d = liqReg(e.id)?.datos ?? {};
-        j.empresas ??= {}; j.empresas[e.cif] = { auto: !!d.auto, liquidados: d.meses ?? [], tipo: tipoEn(e, new Date(Date.now() - 20 * 864e5).getFullYear()) ?? '' }; j.actualizado = new Date().toISOString();
+        j.empresas ??= {}; j.empresas[e.cif] = { auto: false, liquidados: d.meses ?? [], tipo: tipoEn(e, new Date(Date.now() - 20 * 864e5).getFullYear()) ?? '' }; j.actualizado = new Date().toISOString();
         const w = await (await h.getFileHandle('config.json', { create: true })).createWritable();
         await w.write(JSON.stringify(j, null, 1)); await w.close();
-        d365Msg = 'Guardado también en config.json (lo lee la tarea de los lunes).';
+        d365Msg = 'Guardado también en config.json (lo leen las tareas de D365).';
       } catch (err) { d365Msg = `No se pudo escribir config.json: ${err.message}`; }
     }
     render();
@@ -3929,7 +3929,6 @@ export function crearModulos(c) {
           if (soloEmp && e?.id !== soloEmp) continue; // «Cargar en la app» de Ejecutar tareas: solo la empresa de la tarjeta
           if (!e) { omit.push(`${n} (Intrastat sin empresa: pon HER, ESP o HIS en el nombre)`); continue; }
           if (!M4.oblIntE(e)) { omit.push(`${n} (${e.siglas}: sin Intrastat)`); continue; }
-          if (!(liqReg(e.id)?.datos ?? {}).auto && !manual) { omit.push(`${n} (automático desactivado)`); continue; }
           try { const r = await M4.intraIngesta(e.id, f); hecho.add(clave); intr.push(`${e.siglas} ${ym || ''}: ${r.nuevas} línea(s) nuevas de ${r.leidas}`.replace('  ', ' ')); if (r.nuevas) { cargados++; tocadas.add(e.id); } } catch (err) { omit.push(`${n} (${err.message})`); }
           continue;
         }
@@ -3944,8 +3943,6 @@ export function crearModulos(c) {
         if (soloEmp && e?.id !== soloEmp) continue; // «Cargar en la app» de Ejecutar tareas: solo la empresa de la tarjeta
         if (!e) { omit.push(`${n} (empresa ${sig})`); continue; }
         const cfg = liqReg(e.id)?.datos ?? {};
-        if (mN && !cfg.auto && !soloFich?.size) { // pedido desde una tarjeta de Ejecutar tareas: se carga aunque el automático esté desactivado
-          omit.push(`${n} (automático desactivado)`); continue; }
         if ((cfg.meses ?? []).includes(ym)) { omit.push(`${n} (IVA liquidado)`); continue; }
         try { await ingestaIVA(f, e.id); hechosX.push(clave); tocX.add(e.id); cargados++; tocadas.add(e.id); } catch (err) { omit.push(`${n} (${err.message})`); }
       }
@@ -4205,10 +4202,9 @@ export function crearModulos(c) {
     const lq = meses.map((mm) => `${ej}-${mm}`), setL = new Set(S.registros.find((r) => r.tipo === 'liqiva' && r.empresa_id === S.sel)?.datos?.meses ?? []), liqHecha = !!p && lq.every((m) => setL.has(m));
     const cfgD = liqReg(S.sel)?.datos ?? {}, ultimos = (cfgD.meses ?? []).slice(-6);
     return `<div class="inicio"><section class="dsec"><h3>Libros de IVA · ${esc(e.nombre)}</h3><div class="d-fila">
-        <label title="Marcado: cada semana se cargan solos los libros que la tarea de D365 deja en la carpeta de exportaciones. Sin marcar: los subes tú como siempre."><input type="checkbox" data-d365auto="1"${cfgD.auto ? ' checked' : ''}${ed ? '' : ' disabled'}> <b>Descarga automática semanal desde D365</b></label>
         ${ed && p ? `<label title="Marcado: ese mes no se vuelve a cargar desde D365."><input type="checkbox" data-d365liq="${lq.join(',')}"${liqHecha ? ' checked' : ''}> <b>Liquidación de IVA hecha · ${esc(per)}</b></label>` : ''}
         <span class="dash-s">Exportaciones de D365: guárdalas en <b>${esc(d365H?.name ?? 'LIBROS IVA D365')}</b>${ed ? ` <button class="small" data-act="m-d365carpeta" data-c="carpeta" title="Elige la carpeta G:\\Mi unidad\\LIBROS IVA D365">${d365H ? 'Cambiar carpeta…' : 'Elegir carpeta…'}</button>${d365O ? ` y <b>${esc(d365O.name)}</b>` : ''} <button class="small" data-act="m-d365carpeta" data-c="otra" title="Otra carpeta más, por ejemplo una subcarpeta de Descargas">${d365O ? 'Cambiar otra carpeta…' : 'Otra carpeta…'}</button> <button class="small" data-act="m-d365recoger">Recoger ahora</button> <button class="small" data-act="m-d365releer" title="Vuelve a leer los libros del periodo elegido, también los ya cargados (no toca otros periodos)">Releer periodo</button> <button class="small" data-act="m-librosrev" title="Revisa los libros ya cargados del periodo elegido: pasa las S.UE.* al soportado y las S.NC.ISP.A al repercutido, sin leer archivos">Revisar libros</button>` : ''}</span>
-        <span class="dash-s">${cfgD.auto ? 'Automático' : 'Manual'}${ultimos.length ? ` · liquidados: ${esc(ultimos.join(', '))}` : ''}</span></div>
+        ${ultimos.length ? `<span class="dash-s">Liquidados: ${esc(ultimos.join(', '))}</span>` : ''}</div>
         ${d365Est?.aviso ? `<div class="d-fila"><span class="d-ko">⚠ ${esc(d365Est.aviso)}</span></div>` : d365Est?.ultima ? `<div class="d-fila"><span class="dash-s">Última descarga de D365: ${esc(new Date(d365Est.ultima.fecha).toLocaleString('es-ES'))} · semana ${esc(d365Est.ultima.semana)} · sin errores</span></div>` : ''}
         ${d365Msg ? (d365MsgVisto = true, `<div class="d-fila"><span class="dash-s">${esc(d365Msg)}</span></div>`) : ''}</section>
       <section class="dsec"><h3>Impuestos del periodo · ${esc(per)}</h3>${p ? `<div class="dash-g">${imps.join('') || '<p class="hint">Sin datos de impuestos en este periodo.</p>'}</div>` : '<p class="hint">Elige un mes o un trimestre en Periodo.</p>'}</section>
