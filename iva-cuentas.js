@@ -13,7 +13,7 @@ export const COD_4720 = ['S.NC.NR', 'S.NC.RD', 'S.NC.RDN', 'S.NC.SR', 'S.NC.SRN'
 export const COD_4722 = ['S.UE.NR', 'S.UE.NR.SR', 'S.UE.RD', 'S.UE.RD.SR', 'S.UE.SR'];
 // códigos del libro de soportado que van a la 4722.1 (DUA de importación) y del repercutido que van a la 4770.0 (nacional)
 export const COD_47221 = ['DUA', 'DUARED', 'DUALCNR', 'DUALCRED'];
-export const COD_4770 = ['R.NC.NR', 'R.NC.RD', 'R.NC.RDN', 'R.NC.SR', 'R.NC.SRN'];
+export const COD_4770 = ['R.NC.NR', 'R.NC.RD', 'R.NC.RDN', 'R.NC.SR', 'R.NC.SRN', 'R.RC.NR', 'R.RC.RD', 'R.RC.SR']; // R.RC.*: recargo de equivalencia, se contabiliza en el mismo asiento
 // cada cuenta se compara solo con las líneas del libro que le corresponden: nacional (incluida la inversión del sujeto pasivo), intracomunitario y DUA de importación
 export const LADOS = {
   4720: { cta: '472000000', corto: '4720.0', nom: 'Soportado nacional e ISP', libro: 'fact-R', nomLibro: 'Libro de IVA soportado', es: (d) => d.startsWith('4720'), cod: (c) => COD_4720.includes(c) },
