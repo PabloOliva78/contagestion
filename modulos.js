@@ -3944,7 +3944,8 @@ export function crearModulos(c) {
         if (soloEmp && e?.id !== soloEmp) continue; // «Cargar en la app» de Ejecutar tareas: solo la empresa de la tarjeta
         if (!e) { omit.push(`${n} (empresa ${sig})`); continue; }
         const cfg = liqReg(e.id)?.datos ?? {};
-        if (mN && !cfg.auto) { omit.push(`${n} (automático desactivado)`); continue; }
+        if (mN && !cfg.auto && !soloFich?.size) { // pedido desde una tarjeta de Ejecutar tareas: se carga aunque el automático esté desactivado
+          omit.push(`${n} (automático desactivado)`); continue; }
         if ((cfg.meses ?? []).includes(ym)) { omit.push(`${n} (IVA liquidado)`); continue; }
         try { await ingestaIVA(f, e.id); hechosX.push(clave); tocX.add(e.id); cargados++; tocadas.add(e.id); } catch (err) { omit.push(`${n} (${err.message})`); }
       }
