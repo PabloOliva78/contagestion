@@ -103,13 +103,12 @@ test('dos líneas con el mismo «Nº mov.»: entra la que falta', async () => {
 });
 
 test('las facturas anuladas en el SII no cuentan en la conciliación', async () => {
-  const { conciliarSiiCompleta, conciliarSII } = await lectores();
+  const { conciliarSiiCompleta } = await lectores();
   const libro = [{ sentido: 'R', factura: 'A1', nif: 'B1', fecha: '2026-01-05', base: 100, cuota: 21, codigo: 'S.NC.NR' }];
   const s = (base, estado) => ({ sentido: 'R', factura: 'A1', nif: 'B1', fecha: '2026-01-05', ej: 2026, per: '1T', base, cuota: base * 0.21, estado });
   const sii = [s(100, 'Correcta'), s(-100, 'Anulada')];
   const c = conciliarSiiCompleta('R', libro, sii, 2026, '1T');
   assert.deepStrictEqual([c.cuadra, c.ts.base, c.ts.cuota], [true, 100, 21]);
-  assert.strictEqual(conciliarSII('R', libro, sii, 2026, '1T').cuadra, true);
 });
 
 test('SII: empareja el mismo número escrito con puntos o ceros delante, solo si coinciden NIF e importes', async () => {
@@ -128,4 +127,42 @@ test('SII trimestral: un mes de recibidas se concilia con su trimestre', async (
   assert.deepStrictEqual([periodoSii(sii, 2026, '08'), periodoSii(sii, 2025, '08'), periodoSii([{ sentido: 'R', ej: 2026, per: '08' }], 2026, '08')], ['3T', '08', '08']);
   const c = conciliarSiiCompleta('R', libro, sii, 2026, '07');
   assert.deepStrictEqual([c.cuadra, c.ts.cuota, c.tc.cuota], [true, 42, 42]);
+});
+
+// ---- SII (caracterización): fijan lo que hace hoy conciliarSiiCompleta antes de reordenarla por dentro ----
+const libE = (factura, base, cuota, codigo = 'R.NAC.GN', fecha = '2026-03-05') => ({ sentido: 'E', factura, nif: 'B1', fecha, base, cuota, codigo });
+const siiE = (factura, base, cuota, fecha = '2026-03-05') => ({ sentido: 'E', factura, nif: 'B1', fecha, ej: 2026, per: '03', base, cuota, estado: 'Correcta' });
+
+test('SII (caracterización): margen de 0,10 € por factura', async () => {
+  const { conciliarSiiCompleta } = await lectores();
+  const ok = conciliarSiiCompleta('E', [libE('F1', 100, 21)], [siiE('F1', 100.09, 21.09)], 2026, '03');
+  const ko = conciliarSiiCompleta('E', [libE('F1', 100, 21)], [siiE('F1', 100.2, 21)], 2026, '03');
+  assert.deepStrictEqual([ok.cuadra, ok.C.length, ok.cents.length], [true, 0, 1]);
+  assert.deepStrictEqual([ko.cuadra, ko.C.length], [false, 1]);
+  assert.deepStrictEqual([ok.motivo, ko.motivo], ['', 'Dif. base -0,20 · 1 con importe distinto']); // el veredicto y su motivo salen del propio resultado
+});
+
+test('SII (caracterización): una factura y su abono solo en contabilidad se anulan y cuadran', async () => {
+  const { conciliarSiiCompleta } = await lectores();
+  const c = conciliarSiiCompleta('E', [libE('F1', 100, 21), libE('F2', -100, -21)], [], 2026, '03');
+  assert.deepStrictEqual([c.cuadra, c.anuladas, c.comp, c.A.length], [true, 2, 0, 2]);
+});
+
+test('SII (caracterización): una factura que falta en el SII descuadra y cuenta como sin emparejar', async () => {
+  const { conciliarSiiCompleta } = await lectores();
+  const c = conciliarSiiCompleta('E', [libE('F1', 100, 21), libE('F2', 50, 10.5)], [siiE('F1', 100, 21)], 2026, '03');
+  assert.deepStrictEqual([c.cuadra, c.A.map((x) => x.fac), c.B.length, c.comp], [false, ['F2'], 0, 0]); // comp solo se calcula cuando cuadra
+});
+
+test('SII (caracterización): las no sujetas (R.NAC.NS) solo cuentan si el SII declara la factura', async () => {
+  const { conciliarSiiCompleta } = await lectores();
+  const sin = conciliarSiiCompleta('E', [libE('N1', 50, 0, 'R.NAC.NS')], [], 2026, '03');
+  const con = conciliarSiiCompleta('E', [libE('N1', 50, 0, 'R.NAC.NS')], [siiE('N1', 50, 0)], 2026, '03');
+  assert.deepStrictEqual([sin.cuadra, sin.tc.n, con.tc.n, con.cuadra], [true, 0, 1, false]);
+});
+
+test('SII (caracterización): los códigos fuera del SII y las fechas fuera del periodo no cuentan', async () => {
+  const { conciliarSiiCompleta } = await lectores();
+  const c = conciliarSiiCompleta('E', [libE('F1', 100, 21), libE('F2', 70, 0, 'R.UE.VA'), libE('F3', 30, 6.3, 'R.NAC.GN', '2026-04-02')], [siiE('F1', 100, 21)], 2026, '03');
+  assert.deepStrictEqual([c.cuadra, c.tc.n, c.tc.base], [true, 1, 100]);
 });

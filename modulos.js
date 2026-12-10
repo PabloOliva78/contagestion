@@ -2,7 +2,7 @@
 // Tres tipos de pestaña: lista de registros (tabla `registros`), ficha (`empresas.datos`)
 // y documental (huecos con fecha, referencia y archivo en Storage, bucket `documentos`).
 import { clasificar, nifDe, lineasPagina, leerCenso, leerActividades, leerObligaciones, leerSituacion,
-  leerRepresentantes, leerParticipes, leerLocal, leerXlsx, leerSYS, resumenSYS, leerSituacionCompleta, leerLibroIVA, leerLibroBC, completarNumeroMov, leerMayor, leerMayorPdf, prefijoAsiento, fundaeFilas, leerSII, conciliarSII, conciliarSiiCompleta, normFac, normNif, rangoPeriodo, MARGEN_SII, calcular303, siiVigente, periodoSii, calcularRet, calcular349, calcular349Ops, casillasPDF, cabeceraPresentado, valoresPresentado, AUTOREPERCUTIDOS } from './lectores.js?v=655';
+  leerRepresentantes, leerParticipes, leerLocal, leerXlsx, leerSYS, resumenSYS, leerSituacionCompleta, leerLibroIVA, leerLibroBC, completarNumeroMov, leerMayor, leerMayorPdf, prefijoAsiento, fundaeFilas, leerSII, conciliarSiiCompleta, normFac, normNif, rangoPeriodo, MARGEN_SII, calcular303, siiVigente, periodoSii, calcularRet, calcular349, calcular349Ops, casillasPDF, cabeceraPresentado, valoresPresentado, AUTOREPERCUTIDOS } from './lectores.js?v=656';
 
 import { CAB_SII } from './siicab.js?v=1';
 import { crearRegistral } from './registral.js?v=15';
@@ -5909,26 +5909,6 @@ export function crearModulos(c) {
       return n === null ? { t: '…' } : n ? { t: `${n} ${u}`, c: 'verde' } : { t: 'Sin datos' };
     };
   });
-  // por qué no «cuadra»: no basta con que la cuota total sea igual; también cuenta la base, las facturas que solo están en un lado y las que tienen importe distinto (aunque se compensen entre sí en el total)
-  const textoDescuadreSii = (D) => {
-    const cero = (x) => Math.abs(x.base || 0) < 0.01 && Math.abs(x.cuota || 0) < 0.01, dc = rr(D.tc.cuota - D.ts.cuota), db = rr(D.tc.base - D.ts.base);
-    const sueltas = D.A.filter((x) => !x._anul).concat(D.B).filter((x) => !cero(x)).length;
-    const p = [];
-    if (Math.abs(dc) > MARGEN_SII) p.push(`Dif. cuota ${fnum(dc)}`);
-    if (Math.abs(db) > MARGEN_SII) p.push(`Dif. base ${fnum(db)}`);
-    if (sueltas) p.push(`${sueltas} sin emparejar`);
-    if (D.C.length) p.push(`${D.C.length} con importe distinto`);
-    return p.length ? p.join(' · ') : 'Descuadre';
-  };
-  [['concsiie', 'E'], ['concsiir', 'R']].forEach(([id, s]) => {
-    badges[id] = () => {
-      if (!S.sel) return { t: 'Por empresa' };
-      const lib = peek('fact-' + s), sii = peek('sii-' + s);
-      if (!lib || !sii) return { t: '…' };
-      if (!lib.length || !sii.length) return { t: 'Sin datos' };
-      return conciliarSII(s, lib, sii, Number(S.ejercicio), S.periodo).cuadra ? { t: 'Cuadra', c: 'verde' } : { t: 'Descuadre', c: 'rojo' };
-    };
-  });
   // Insignias del panel «Modelos tributarios»: rojo = a ingresar, verde = a compensar/devolver, amarillo = resumen anual, gris = sin importe o sin datos
   const imp = (v) => (Math.abs(v) < 0.005 ? { t: 'Sin importe' } : v > 0 ? { t: `A ingresar ${fnum(v)}`, c: 'rojo' } : { t: `A compensar ${fnum(-v)}`, c: 'verde' });
   const libros = () => { const E = peek('fact-E'), R = peek('fact-R'); return E && R ? { E, R } : null; };
@@ -5970,7 +5950,7 @@ export function crearModulos(c) {
       // y dejaba un «Dif. base» viejo aunque la pestaña ya cuadrara.
       let cc = cacheCs.get(lib); if (!cc || cc.sii !== sii) { cc = { sii, m: new Map() }; cacheCs.set(lib, cc); }
       const k = `${s}|${S.ejercicio}|${S.periodo}`;
-      if (!cc.m.has(k)) { const D = conciliarSiiCompleta(s, lib, sii, Number(S.ejercicio), S.periodo); cc.m.set(k, D.cuadra ? { t: 'Cuadra', c: 'verde' } : { t: textoDescuadreSii(D), c: 'rojo' }); }
+      if (!cc.m.has(k)) { const D = conciliarSiiCompleta(s, lib, sii, Number(S.ejercicio), S.periodo); cc.m.set(k, D.cuadra ? { t: 'Cuadra', c: 'verde' } : { t: D.motivo, c: 'rojo' }); }
       return cc.m.get(k);
     };
   });

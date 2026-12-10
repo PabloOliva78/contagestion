@@ -626,7 +626,6 @@ export function rangoPeriodo(ej, periodo) {
 
 // Reglas copiadas del Excel «INFORMACION CONCILIACION IMPUESTOS» (hojas ConcSII-E y ConsSII-R)
 export const EXC_EMITIDAS = ['R.ISP.NR', 'R.ISP.RD', 'S.NC.ISP.A', 'R.UE.NR', 'R.UE.RD', 'R.UE.NR.SR', 'R.UE.RD.SR', 'R.RC.NR', 'R.RC.RD', 'R.RC.SR', 'R.UE.VA']; // líneas fuera del SII (R.UE.VA: anticipos intracomunitarios sin producto y su anulación; solo control, no cuentan en 303, 349 ni 390)
-export const FACT_FUERA_E = ['R.NAC.NS', 'R.I.INT', 'R.I.ALQ'];  // si una línea es de estos códigos, la factura entera queda fuera
 export const EXC_RECIBIDAS = ['I.PR.GN', 'I.PR.PRA', 'I.PR.SR', 'I.ALQ', 'I.INT', 'I.DV', 'I.DV.E']; // códigos «no IVA»
 
 // Conciliación SII vs contabilidad completa (la de la otra aplicación): cruce por factura (+ NIF en recibidas), margen ±0,10 €,
@@ -637,6 +636,18 @@ export const siiVigente = (s) => !/anulad/i.test(String(s?.estado ?? ''));
 // En las empresas trimestrales el SII de recibidas viene por trimestres («3T»): un mes se concilia con su trimestre entero
 export function periodoSii(sii, ej, periodo) {
   return /^\d\d$/.test(periodo) && sii.some((s) => s.sentido === 'R' && s.ej === ej && /^[1-4]T$/.test(s.per)) ? `${Math.ceil(+periodo / 3)}T` : periodo;
+}
+// Por qué no «cuadra»: no basta con que la cuota total sea igual; también cuenta la base, las facturas que solo están en un lado y las que tienen importe distinto (aunque se compensen entre sí en el total)
+const fnumSii = (n) => (Number(n) || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
+export function textoDescuadreSii(D) {
+  const cero = (x) => Math.abs(x.base || 0) < 0.01 && Math.abs(x.cuota || 0) < 0.01, dc = r2n(D.tc.cuota - D.ts.cuota), db = r2n(D.tc.base - D.ts.base);
+  const sueltas = D.A.filter((x) => !x._anul).concat(D.B).filter((x) => !cero(x)).length;
+  const p = [];
+  if (Math.abs(dc) > MARGEN_SII) p.push(`Dif. cuota ${fnumSii(dc)}`);
+  if (Math.abs(db) > MARGEN_SII) p.push(`Dif. base ${fnumSii(db)}`);
+  if (sueltas) p.push(`${sueltas} sin emparejar`);
+  if (D.C.length) p.push(`${D.C.length} con importe distinto`);
+  return p.length ? p.join(' · ') : 'Descuadre';
 }
 export function conciliarSiiCompleta(sentido, libro, sii, ej, pedido) {
   const periodo = sentido === 'R' ? periodoSii(sii, ej, pedido) : pedido;
@@ -730,43 +741,11 @@ export function conciliarSiiCompleta(sentido, libro, sii, ej, pedido) {
     .sort((a, b) => (Math.abs(b.db) + Math.abs(b.dc)) - (Math.abs(a.db) + Math.abs(a.dc)));
   // cuadra si los totales (base y cuota) coinciden y ninguna factura emparejada tiene importe distinto: las facturas a cero sin declarar no cuentan, y las pendientes de emparejar cuyos importes se anulan entre sí (suma cero) dan el cuadre por bueno
   const cuad = Math.abs(r2n(tc.base - ts.base)) <= MARGEN_SII && Math.abs(r2n(tc.cuota - ts.cuota)) <= MARGEN_SII && !C.length;
-  return { desde: r.desde, hasta: r.hasta, tc, ts, A, B, C, cents, cods, facDesc, malSii, anuladas: facDesc.filter((x) => x.anula).length, ceros: A.concat(B).filter(cero).length,
+  const res = { desde: r.desde, hasta: r.hasta, tc, ts, A, B, C, cents, cods, facDesc, malSii, anuladas: facDesc.filter((x) => x.anula).length, ceros: A.concat(B).filter(cero).length,
     comp: cuad ? A.filter((x) => !x._anul).concat(B).filter((x) => !cero(x)).length : 0,
     cuadra: cuad };
-}
-
-export function conciliarSII(sentido, libro, sii, ej, pedido, tol = 0.005) {
-  const periodo = sentido === 'R' ? periodoSii(sii, ej, pedido) : pedido;
-  const r = rangoPeriodo(ej, periodo);
-  const emit = sentido === 'E';
-  const clave = (x) => (emit ? x.factura : `${x.factura}|${x.nif}`);
-  // Facturas «fuera»: cuentan en el nº de facturas, pero sus importes no entran en las sumas (igual que el Excel)
-  const fuera = emit ? new Set(libro.filter((l) => FACT_FUERA_E.includes(l.codigo)).map((l) => l.factura)) : new Set();
-  const lc = libro.filter((l) => l.sentido === sentido && (emit
-    ? l.fecha >= r.desde && l.fecha <= r.hasta && !EXC_EMITIDAS.includes(l.codigo)
-    : l.fecha >= r.desde && l.fecha <= r.hasta && !EXC_RECIBIDAS.includes(l.codigo)));
-  const ls = sii.filter((s) => siiVigente(s) && s.sentido === sentido && (emit
-    ? s.fecha >= r.desde && s.fecha <= r.hasta
-    : s.ej === ej && (!periodo || s.per === periodo)));
-  const agrupa = (lista) => {
-    const m = new Map();
-    for (const x of lista) {
-      const k = clave(x), a = m.get(k) ?? { k, factura: x.factura, nif: x.nif, nombre: x.nombre, base: 0, cuota: 0, deducible: 0 };
-      if (!fuera.has(x.factura)) { a.base += x.base; a.cuota += x.cuota; a.deducible += x.deducible ?? 0; }
-      m.set(k, a);
-    }
-    return m;
-  };
-  const C = agrupa(lc), S = agrupa(ls);
-  const tot = (m, k) => r2n([...m.values()].reduce((a, x) => a + x[k], 0));
-  const resumen = { nC: C.size, nS: S.size, baseC: tot(C, 'base'), baseS: tot(S, 'base'), cuotaC: tot(C, 'cuota'), cuotaS: tot(S, 'cuota'), dedS: tot(S, 'deducible') };
-  const redondea = (x) => ({ ...x, base: r2n(x.base), cuota: r2n(x.cuota) });
-  const a = [...C.values()].filter((x) => !S.has(x.k)).map(redondea);
-  const b = [...S.values()].filter((x) => !C.has(x.k)).map(redondea);
-  const c = [...C.values()].filter((x) => S.has(x.k)).map((x) => ({ ...x, baseS: r2n(S.get(x.k).base), cuotaS: r2n(S.get(x.k).cuota) }))
-    .filter((x) => Math.abs(x.base - x.baseS) > tol || Math.abs(x.cuota - x.cuotaS) > tol).map((x) => ({ ...x, base: r2n(x.base), cuota: r2n(x.cuota) }));
-  const cuadra = r2n(resumen.nC - resumen.nS) === 0 && r2n(resumen.baseC - resumen.baseS) === 0 && r2n(resumen.cuotaC - resumen.cuotaS) === 0;
-  return { resumen, cuadra, a, b, c, desde: r.desde, hasta: r.hasta };
+  res.motivo = cuad ? '' : textoDescuadreSii(res); // veredicto en un solo sitio: pantalla, informe y cierre muestran lo mismo
+  return res;
 }
 
 // ---------- Modelo 303 (borrador): suma por código de impuesto del libro, como la hoja Mod303 del Excel ----------
