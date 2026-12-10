@@ -4222,7 +4222,7 @@ export function crearModulos(c) {
     if (M.length) {
       try {
         const F = Object.entries(ctasEmpresa(e)).filter(([k]) => MOD[k]).map(([k, C]) => {
-          const D = calcCuenta(k, M), mv = D.movs.filter((x) => x.l.ms < corte), saldo = mv.length ? mv[mv.length - 1].saldo : D.ctl.saldoIni, imp = p ? (impK(k) ?? 0) : null; // sin declaración presentada, el impuesto cuenta como 0 hasta que se presente
+          let D = calcCuenta(k, M), mv = D.movs.filter((x) => x.l.ms < corte), saldo = mv.length ? mv[mv.length - 1].saldo : D.ctl.saldoIni, imp = p ? (impK(k) ?? 0) : null; // sin declaración presentada, el impuesto cuenta como 0 hasta que se presente
           if (k === 'c4700' && imp !== null) { // 470.01: además de lo compensado en el año, sigue en la cuenta lo que la AEAT aún debe devolver del 303 del último periodo del año anterior (menos lo ya cobrado: movimientos DEV)
             const ya = ej - 1, perUlt = tipoEn(e, ya) === 'PYME' ? '4T' : '12', lq = prsVal(ya, '303', perUlt, 'liq'), c87a = prsVal(ya, '303', perUlt, 'c87');
             if (hay(lq) && lq < 0 && !(c87a > 0.005)) imp = rr(imp + Math.max(0, rr(-lq - mv.filter((x) => x.tipo === 'DEV' && x.l.ms >= Date.UTC(ej, 0, 1)).reduce((s, x) => s + x.l.haber - x.l.debe, 0))));
