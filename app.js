@@ -3,7 +3,7 @@ import { crearVistaModulos } from './vista-modulos.js?v=665';
 import { activarModelosAeat } from './modelos-aeat.js?v=670';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=600';
 import { sinFrecuencias } from './tipos.js?v=618';
-import { crearModulos } from './modulos.js?v=683';
+import { crearModulos } from './modulos.js?v=684';
 
 const limpiarCache = () => window.cliente?.olvidar(); // borra la copia local de las bases
 // Restos de las cachés de la versión anterior

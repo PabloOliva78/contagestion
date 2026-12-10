@@ -4205,7 +4205,8 @@ export function crearModulos(c) {
       c47514: 'MODELO 123 RETENCIONES DEL CAPITAL MOBILIARIO', c4752: 'MODELO 200 IMPUESTO SOBRE SOCIEDADES A INGRESAR', c4760: 'SEGURIDAD SOCIAL MES EN CURSO' };
     const neg = (v) => (v === null ? null : rr(-v));
     const impK = (k) => {
-      const liq = pv('303', 'liq'), c87 = pv('303', 'c87'), v200 = prsVal(ej, '200', 'A', 'res');
+      const liq = pv('303', 'liq'), v200 = prsVal(ej, '200', 'A', 'res');
+      const c87 = hay(pv('303', 'c87')) ? pv('303', 'c87') : hay(pv('303', 'comp')) ? rr(Math.abs(Number(pv('303', 'comp'))) - (Number(pv('303', 'apl')) || 0)) : undefined; // sin la casilla 87 guardada: casilla 110 − 78 (compensación pendiente de periodos anteriores)
       if (k === 'c4700') return !hay(liq) && !hay(c87) ? null : rr(Math.abs(Number(c87) || 0) + (liq < 0 ? -liq : 0)); // la casilla 87 es una cantidad acumulada a compensar: sin signo (si se guardó en negativo, cuenta igual)
       if (k === 'c4750') return pres[303] === null ? null : rr(-Math.max(0, pres[303]));
       if (k === 'c47511') return fer ? (hay(pv('111', 'retN')) ? neg(pv('111', 'retN')) : null) : neg(pres[111]);
