@@ -4206,7 +4206,7 @@ export function crearModulos(c) {
     const neg = (v) => (v === null ? null : rr(-v));
     const impK = (k) => {
       const liq = pv('303', 'liq'), c87 = pv('303', 'c87'), v200 = prsVal(ej, '200', 'A', 'res');
-      if (k === 'c4700') return !hay(liq) && !hay(c87) ? null : rr((c87 || 0) + (liq < 0 ? -liq : 0));
+      if (k === 'c4700') return !hay(liq) && !hay(c87) ? null : rr(Math.abs(Number(c87) || 0) + (liq < 0 ? -liq : 0)); // la casilla 87 es una cantidad acumulada a compensar: sin signo (si se guardó en negativo, cuenta igual)
       if (k === 'c4750') return pres[303] === null ? null : rr(-Math.max(0, pres[303]));
       if (k === 'c47511') return fer ? (hay(pv('111', 'retN')) ? neg(pv('111', 'retN')) : null) : neg(pres[111]);
       if (k === 'c47512') return fer ? (hay(pv('111', 'retP')) ? neg(pv('111', 'retP')) : null) : neg(pres[115]);
@@ -4223,6 +4223,10 @@ export function crearModulos(c) {
       try {
         const F = Object.entries(ctasEmpresa(e)).filter(([k]) => MOD[k]).map(([k, C]) => {
           const D = calcCuenta(k, M), mv = D.movs.filter((x) => x.l.ms < corte), saldo = mv.length ? mv[mv.length - 1].saldo : D.ctl.saldoIni, imp = p ? (impK(k) ?? 0) : null; // sin declaración presentada, el impuesto cuenta como 0 hasta que se presente
+          if (k === 'c4700' && imp !== null) { // 470.01: además de lo compensado en el año, sigue en la cuenta lo que la AEAT aún debe devolver del 303 del último periodo del año anterior (menos lo ya cobrado: movimientos DEV)
+            const ya = ej - 1, perUlt = tipoEn(e, ya) === 'PYME' ? '4T' : '12', lq = prsVal(ya, '303', perUlt, 'liq'), c87a = prsVal(ya, '303', perUlt, 'c87');
+            if (hay(lq) && lq < 0 && !(c87a > 0.005)) imp = rr(imp + Math.max(0, rr(-lq - mv.filter((x) => x.tipo === 'DEV' && x.l.ms >= Date.UTC(ej, 0, 1)).reduce((s, x) => s + x.l.haber - x.l.debe, 0))));
+          }
           const std = C.cta.split('.')[0] + String(C.cta.split('.')[1] || '').padStart(5, '0');
           return { k, cuenta: D.subcuentas[0] || std, nombre: C.desc, modelo: MOD[k], saldo, imp, dif: rr(saldo - (imp || 0)) };
         }).sort((a, b) => String(a.cuenta).replace(/\D/g, '').localeCompare(String(b.cuenta).replace(/\D/g, '')));
